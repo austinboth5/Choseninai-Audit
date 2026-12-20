@@ -74,6 +74,32 @@ Disallow: *.gif$
     expect(evaluatePath(parsed, "AnyBot", "/images/a.gif?x=1").allowed).toBe(true);
   });
 
+  it("keeps bots allowed when only utility paths are disallowed", () => {
+    const parsed = parseRobotsTxt(`
+User-agent: *
+Allow: /
+Disallow: /wp-admin/
+Disallow: /api/
+`);
+    expect(evaluateBotAccess(parsed, "OAI-SearchBot").status).toBe("allowed");
+    expect(evaluateBotAccess(parsed, "GPTBot").status).toBe("allowed");
+  });
+
+  it("marks bots partial when substantive content paths are disallowed", () => {
+    const blog = parseRobotsTxt(`
+User-agent: *
+Allow: /
+Disallow: /blog/
+`);
+    const docs = parseRobotsTxt(`
+User-agent: *
+Allow: /
+Disallow: /docs/
+`);
+    expect(evaluateBotAccess(blog, "OAI-SearchBot").status).toBe("partial");
+    expect(evaluateBotAccess(docs, "PerplexityBot").status).toBe("partial");
+  });
+
   it("collects Sitemap directives without ending a group", () => {
     const parsed = parseRobotsTxt(`
 User-agent: *

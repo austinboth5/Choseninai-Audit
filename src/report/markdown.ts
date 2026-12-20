@@ -15,7 +15,7 @@ function findingSection(findings: Finding[], severity: Finding["severity"]): str
   return lines.join("\n");
 }
 
-export function renderMarkdown(result: AuditResult): string {
+export function renderMarkdown(result: AuditResult, options: { cta?: boolean } = {}): string {
   const lines: string[] = [];
   lines.push(`# AI Search Readiness: ${result.domain}`, "");
   lines.push(`**Score:** ${result.score}/100`, "");
@@ -50,6 +50,8 @@ export function renderMarkdown(result: AuditResult): string {
   lines.push(findingSection(result.findings, "P0 Blocking"));
   lines.push(findingSection(result.findings, "P1 High"));
   lines.push(findingSection(result.findings, "P2 Polish"));
-  lines.push("---", "", CTA_LINE, "");
+  if (options.cta !== false) {
+    lines.push("---", "", CTA_LINE, "");
+  }
   return lines.join("\n");
 }

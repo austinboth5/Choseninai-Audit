@@ -1,6 +1,11 @@
-import { describe, expect, it } from "vitest";
+import https from "node:https";
+import { describe, expect, it, vi } from "vitest";
 import { SsrfError, NetworkError } from "../src/errors.js";
-import { safeFetch } from "../src/net/fetch.js";
+import {
+  createPinnedLookup,
+  defaultHttpDeps,
+  safeFetch,
+} from "../src/net/fetch.js";
 import { MAX_RESPONSE_BYTES } from "../src/version.js";
 import { PUBLIC_IP, streamOfSize } from "./helpers.js";
 
@@ -73,6 +78,61 @@ describe("safeFetch SSRF and limits", () => {
           }),
       }),
     ).rejects.toBeInstanceOf(NetworkError);
+  });
+
+  it("rejects a private DNS answer before the pinned connection is opened", async () => {
+    const requestSpy = vi.spyOn(https, "request");
+    await expect(
+      safeFetch("https://rebind.example/", {}, {
+        lookup: async () => [{ address: "127.0.0.1", family: 4 }],
+        fetch: defaultHttpDeps.fetch,
+      }),
+    ).rejects.toBeInstanceOf(SsrfError);
+    expect(requestSpy).not.toHaveBeenCalled();
+    requestSpy.mockRestore();
+  });
+
+  it("pins lookup to the validated IP and ignores a later rebound answer", async () => {
+    const pinned = createPinnedLookup({ address: PUBLIC_IP, family: 4 });
+    await new Promise<void>((resolve, reject) => {
+      pinned("rebind.example", {}, (error, address, family) => {
+        try {
+          expect(error).toBeNull();
+          expect(address).toBe(PUBLIC_IP);
+          expect(family).toBe(4);
+          resolve();
+        } catch (err) {
+          reject(err);
+        }
+      });
+    });
+
+    let lookups = 0;
+    const requestSpy = vi.spyOn(https, "request").mockImplementation(((
+      options: https.RequestOptions,
+    ) => {
+      options.lookup?.("rebind.example", {}, (error, address) => {
+        expect(error).toBeNull();
+        expect(address).toBe(PUBLIC_IP);
+      });
+      expect(options.servername).toBe("rebind.example");
+      expect((options.headers as Record<string, string> | undefined)?.host).toBe("rebind.example");
+      throw new Error("stop-before-network");
+    }) as unknown as typeof https.request);
+
+    await expect(
+      safeFetch("https://rebind.example/", {}, {
+        lookup: async () => {
+          lookups += 1;
+          if (lookups === 1) return [{ address: PUBLIC_IP, family: 4 }];
+          return [{ address: "127.0.0.1", family: 4 }];
+        },
+        fetch: defaultHttpDeps.fetch,
+      }),
+    ).rejects.toThrow(/stop-before-network|Request failed/);
+    expect(lookups).toBe(1);
+    expect(requestSpy).toHaveBeenCalledTimes(1);
+    requestSpy.mockRestore();
   });
 
   it("returns a public response under the size cap", async () => {

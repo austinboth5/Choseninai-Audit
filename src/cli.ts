@@ -1,5 +1,8 @@
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
 import { AuditError } from "./errors.js";
 import { runAudit } from "./audit/run.js";
+import type { HttpDeps } from "./net/fetch.js";
 import { startMcpServer } from "./mcp.js";
 import { renderJson } from "./report/json.js";
 import { renderMarkdown } from "./report/markdown.js";
@@ -110,7 +113,7 @@ export function parseArgs(argv: string[]): CliOptions {
   return options;
 }
 
-export async function main(argv = process.argv.slice(2)): Promise<number> {
+export async function main(argv = process.argv.slice(2), deps?: HttpDeps): Promise<number> {
   let options: CliOptions;
   try {
     options = parseArgs(argv);
@@ -142,15 +145,19 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
   }
 
   try {
-    const result = await runAudit(options.target, {
-      timeoutMs: options.timeoutMs,
-      includeWafCheck: !options.noWaf,
-    });
+    const result = await runAudit(
+      options.target,
+      {
+        timeoutMs: options.timeoutMs,
+        includeWafCheck: !options.noWaf,
+      },
+      deps,
+    );
 
     if (options.json) {
       process.stdout.write(renderJson(result));
     } else if (options.markdown) {
-      process.stdout.write(renderMarkdown(result));
+      process.stdout.write(renderMarkdown(result, { cta: !options.quiet }));
     } else {
       const ansi = Boolean(process.stdout.isTTY) && !options.quiet;
       process.stdout.write(
@@ -170,11 +177,22 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
   }
 }
 
-const isDirectRun = (() => {
-  const entry = process.argv[1];
-  if (!entry) return false;
-  return entry.endsWith("cli.js") || entry.endsWith("cli.ts") || entry.endsWith(PACKAGE_NAME);
-})();
+export function isCliDirectRun(
+  argv1 = process.argv[1],
+  moduleUrl = import.meta.url,
+): boolean {
+  if (!argv1) return false;
+  try {
+    const resolvedArgv = fs.realpathSync(argv1);
+    const resolvedSelf = fs.realpathSync(fileURLToPath(moduleUrl));
+    if (resolvedArgv === resolvedSelf) return true;
+  } catch {
+    // Fall through to suffix checks when the path cannot be resolved.
+  }
+  return argv1.endsWith("cli.js") || argv1.endsWith("cli.ts") || argv1.endsWith(PACKAGE_NAME);
+}
+
+const isDirectRun = isCliDirectRun();
 
 if (isDirectRun) {
   main()

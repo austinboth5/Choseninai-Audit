@@ -72,8 +72,11 @@ export function flattenJsonLd(value: unknown): Record<string, unknown>[] {
   const record = asRecord(value);
   if (!record) return [];
   const nodes = [record];
-  if (record["@graph"]) {
-    nodes.push(...flattenJsonLd(record["@graph"]));
+  for (const [key, child] of Object.entries(record)) {
+    if (key === "@context") continue;
+    if (child && typeof child === "object") {
+      nodes.push(...flattenJsonLd(child));
+    }
   }
   return nodes;
 }
@@ -169,8 +172,22 @@ export function parseHtml(html: string): HtmlSignals {
 
 export function robotsDirectives(value: string | null | undefined): string[] {
   if (!value) return [];
-  return value
-    .split(/[,;]/)
-    .map((part) => part.trim().toLowerCase())
-    .filter(Boolean);
+  const tokens: string[] = [];
+  for (const part of value.split(/[,;]/)) {
+    const trimmed = part.trim().toLowerCase();
+    if (!trimmed) continue;
+    tokens.push(trimmed);
+    const colon = trimmed.indexOf(":");
+    if (colon !== -1) {
+      const directive = trimmed.slice(colon + 1).trim();
+      if (directive) tokens.push(directive);
+    }
+  }
+  return tokens;
+}
+
+export function hasNoindex(directives: string[]): boolean {
+  return directives.some(
+    (item) => item === "noindex" || item.startsWith("noindex") || item.endsWith(": noindex") || item.endsWith(":noindex"),
+  );
 }

@@ -169,14 +169,55 @@ export function evaluatePath(
 
 export type BotAccess = "allowed" | "blocked" | "partial";
 
+const UTILITY_DISALLOW_PREFIXES = [
+  "/wp-admin",
+  "/admin",
+  "/api",
+  "/cgi-bin",
+  "/cart",
+  "/checkout",
+  "/account",
+  "/login",
+  "/auth",
+  "/search",
+  "/private",
+  "/internal",
+  "/tmp",
+  "/_next",
+  "/wp-json",
+];
+
+export function isUtilityDisallow(pattern: string): boolean {
+  const normalized = pattern.trim().toLowerCase();
+  if (!normalized) return true;
+  if (normalized.includes("?")) return true;
+  return UTILITY_DISALLOW_PREFIXES.some((prefix) => {
+    return (
+      normalized === prefix ||
+      normalized === `${prefix}/` ||
+      normalized === `${prefix}$` ||
+      normalized === `${prefix}/$` ||
+      normalized.startsWith(`${prefix}/`) ||
+      normalized.startsWith(`${prefix}$`)
+    );
+  });
+}
+
+export function isSubstantiveDisallow(pattern: string): boolean {
+  const normalized = pattern.trim();
+  if (!normalized) return false;
+  if (isUtilityDisallow(normalized)) return false;
+  return true;
+}
+
 export function evaluateBotAccess(
   parsed: ParsedRobots,
   productToken: string,
 ): { status: BotAccess; matchedRule: string | null; group: PathDecision["group"] } {
   const home = evaluatePath(parsed, productToken, "/");
   const { group } = selectGroup(parsed, productToken);
-  const hasDisallow = Boolean(
-    group?.rules.some((rule) => rule.type === "disallow" && rule.pattern !== ""),
+  const substantive = group?.rules.find(
+    (rule) => rule.type === "disallow" && isSubstantiveDisallow(rule.pattern),
   );
 
   if (!home.allowed) {
@@ -187,10 +228,10 @@ export function evaluateBotAccess(
     };
   }
 
-  if (hasDisallow) {
+  if (substantive) {
     return {
       status: "partial",
-      matchedRule: home.matchedRule ?? "Allow: / (Disallow rules present)",
+      matchedRule: home.matchedRule ?? `Disallow: ${substantive.pattern}`,
       group: home.group,
     };
   }

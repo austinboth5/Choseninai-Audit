@@ -1,4 +1,8 @@
 import dns from "node:dns/promises";
+import http from "node:http";
+import https from "node:https";
+import type { LookupFunction } from "node:net";
+import { Readable } from "node:stream";
 import { NetworkError, SsrfError } from "../errors.js";
 import {
   DEFAULT_TIMEOUT_MS,
@@ -41,16 +45,15 @@ export const defaultHttpDeps: HttpDeps = {
   fetch: globalThis.fetch.bind(globalThis),
 };
 
-export async function assertPublicDestination(
+export async function resolveValidatedAddresses(
   url: URL,
   deps: HttpDeps = defaultHttpDeps,
-): Promise<void> {
+): Promise<LookupAddress[]> {
   const hostname = stripBrackets(url.hostname);
   if (!hostname) {
     throw new SsrfError("URL is missing a hostname.");
   }
 
-  // Re-validate scheme, credentials, hostname, and IP literals on every hop.
   normalizeTarget(url.toString());
 
   let addresses: LookupAddress[];
@@ -72,6 +75,114 @@ export async function assertPublicDestination(
       );
     }
   }
+
+  return addresses;
+}
+
+export async function assertPublicDestination(
+  url: URL,
+  deps: HttpDeps = defaultHttpDeps,
+): Promise<void> {
+  await resolveValidatedAddresses(url, deps);
+}
+
+export function createPinnedLookup(pinned: LookupAddress): LookupFunction {
+  return (_hostname, options, callback) => {
+    if (isBlockedIp(pinned.address)) {
+      const error = new SsrfError(`Blocked pinned address ${pinned.address}.`);
+      callback(error, "", 4);
+      return;
+    }
+    if (typeof options === "object" && options?.all) {
+      callback(null, [{ address: pinned.address, family: pinned.family }]);
+      return;
+    }
+    callback(null, pinned.address, pinned.family);
+  };
+}
+
+function headersFromNode(raw: http.IncomingHttpHeaders): Headers {
+  const headers = new Headers();
+  for (const [key, value] of Object.entries(raw)) {
+    if (value === undefined) continue;
+    if (Array.isArray(value)) {
+      for (const item of value) headers.append(key, item);
+    } else {
+      headers.set(key, value);
+    }
+  }
+  return headers;
+}
+
+function destroyStream(stream: http.IncomingMessage | null | undefined): void {
+  if (!stream) return;
+  stream.resume();
+  stream.destroy();
+}
+
+export async function pinnedRequest(
+  url: URL,
+  addresses: LookupAddress[],
+  options: SafeFetchOptions = {},
+): Promise<Response> {
+  const pinned = addresses[0];
+  if (!pinned) {
+    throw new NetworkError(`No validated address available for ${url.hostname}.`);
+  }
+  if (isBlockedIp(pinned.address)) {
+    throw new SsrfError(`Blocked pinned address ${pinned.address}.`);
+  }
+
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const method = options.method ?? "GET";
+  const hostname = stripBrackets(url.hostname);
+  const lib = url.protocol === "https:" ? https : http;
+  const port = url.port ? Number(url.port) : url.protocol === "https:" ? 443 : 80;
+
+  return await new Promise<Response>((resolve, reject) => {
+    const req = lib.request(
+      {
+        protocol: url.protocol,
+        hostname,
+        servername: url.protocol === "https:" ? hostname : undefined,
+        port,
+        path: `${url.pathname}${url.search}`,
+        method,
+        headers: {
+          host: url.host,
+          "user-agent": options.userAgent ?? USER_AGENT,
+          accept: "*/*",
+          ...options.headers,
+        },
+        lookup: createPinnedLookup(pinned),
+        timeout: timeoutMs,
+      },
+      (res) => {
+        const status = res.statusCode ?? 0;
+        const headers = headersFromNode(res.headers);
+        if (method === "HEAD" || (status >= 300 && status < 400)) {
+          destroyStream(res);
+          resolve(new Response(null, { status, headers }));
+          return;
+        }
+        const body = Readable.toWeb(res) as ReadableStream<Uint8Array>;
+        resolve(new Response(body, { status, headers }));
+      },
+    );
+
+    const abort = () => {
+      req.destroy();
+      reject(new NetworkError(`Request timed out for ${url.toString()}`));
+    };
+    const timer = setTimeout(abort, timeoutMs);
+    req.on("timeout", abort);
+    req.on("error", (error) => {
+      clearTimeout(timer);
+      reject(new NetworkError(`Request failed for ${url.toString()}: ${error.message}`));
+    });
+    req.on("close", () => clearTimeout(timer));
+    req.end();
+  });
 }
 
 async function readBodyCapped(
@@ -112,8 +223,20 @@ async function readBodyCapped(
   return { body, bytes: received };
 }
 
+async function discardBody(response: Response): Promise<void> {
+  try {
+    await response.body?.cancel();
+  } catch {
+    // Redirect bodies are discarded; cancellation failures are non-fatal.
+  }
+}
+
 function isRedirect(status: number): boolean {
   return status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
+}
+
+function usesInjectedFetch(deps: HttpDeps): boolean {
+  return deps.fetch !== defaultHttpDeps.fetch;
 }
 
 export async function safeFetch(
@@ -128,27 +251,37 @@ export async function safeFetch(
   let redirected = false;
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    await assertPublicDestination(current, deps);
+    const addresses = await resolveValidatedAddresses(current, deps);
 
     let response: Response;
     try {
-      response = await deps.fetch(current.toString(), {
-        method,
-        redirect: "manual",
-        signal: AbortSignal.timeout(timeoutMs),
-        headers: {
-          "user-agent": options.userAgent ?? USER_AGENT,
-          accept: "*/*",
-          ...options.headers,
-        },
-      });
+      if (usesInjectedFetch(deps)) {
+        response = await deps.fetch(current.toString(), {
+          method,
+          redirect: "manual",
+          signal: AbortSignal.timeout(timeoutMs),
+          headers: {
+            "user-agent": options.userAgent ?? USER_AGENT,
+            accept: "*/*",
+            ...options.headers,
+          },
+        });
+      } else {
+        response = await pinnedRequest(current, addresses, {
+          ...options,
+          timeoutMs,
+          method,
+        });
+      }
     } catch (error) {
+      if (error instanceof SsrfError || error instanceof NetworkError) throw error;
       const message = error instanceof Error ? error.message : String(error);
       throw new NetworkError(`Request failed for ${current.toString()}: ${message}`);
     }
 
     if (isRedirect(response.status)) {
       const location = response.headers.get("location");
+      await discardBody(response);
       if (!location) {
         throw new NetworkError(`Redirect from ${current.toString()} missing Location header.`);
       }
@@ -161,6 +294,7 @@ export async function safeFetch(
     }
 
     if (method === "HEAD") {
+      await discardBody(response);
       return {
         url: current.toString(),
         status: response.status,

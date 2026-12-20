@@ -1,7 +1,9 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { checkRobotsTxtReport, inspectSchema, runAudit } from "./audit/run.js";
+import { inspectRobotsTxt, inspectSchema, runAudit } from "./audit/run.js";
+import type { HttpDeps } from "./net/fetch.js";
+import { defaultHttpDeps } from "./net/fetch.js";
 import { PACKAGE_NAME, VERSION } from "./version.js";
 
 function jsonResult(data: unknown) {
@@ -39,6 +41,46 @@ export function buyerQuestionPrompt(args: {
 Do not claim this spot check is an unbiased multi-engine benchmark.`;
 }
 
+export async function handleAuditDomain(
+  args: { domain: string; includeWafCheck?: boolean; timeoutMs?: number },
+  deps: HttpDeps = defaultHttpDeps,
+) {
+  try {
+    const result = await runAudit(
+      args.domain,
+      { includeWafCheck: args.includeWafCheck, timeoutMs: args.timeoutMs },
+      deps,
+    );
+    return jsonResult(result);
+  } catch (error) {
+    return errorResult(error);
+  }
+}
+
+export async function handleCheckRobotsTxt(
+  args: { domain: string; timeoutMs?: number },
+  deps: HttpDeps = defaultHttpDeps,
+) {
+  try {
+    const result = await inspectRobotsTxt(args.domain, { timeoutMs: args.timeoutMs }, deps);
+    return jsonResult(result);
+  } catch (error) {
+    return errorResult(error);
+  }
+}
+
+export async function handleCheckSchema(
+  args: { url: string; timeoutMs?: number },
+  deps: HttpDeps = defaultHttpDeps,
+) {
+  try {
+    const result = await inspectSchema(args.url, { timeoutMs: args.timeoutMs }, deps);
+    return jsonResult(result);
+  } catch (error) {
+    return errorResult(error);
+  }
+}
+
 export function createMcpServer(): McpServer {
   const server = new McpServer({
     name: PACKAGE_NAME,
@@ -61,14 +103,8 @@ export function createMcpServer(): McpServer {
         timeoutMs: z.number().int().positive().optional().describe("Per-request timeout in milliseconds"),
       },
     },
-    async ({ domain, includeWafCheck, timeoutMs }) => {
-      try {
-        const result = await runAudit(domain, { includeWafCheck, timeoutMs });
-        return jsonResult(result);
-      } catch (error) {
-        return errorResult(error);
-      }
-    },
+    async ({ domain, includeWafCheck, timeoutMs }) =>
+      handleAuditDomain({ domain, includeWafCheck, timeoutMs }),
   );
 
   server.registerTool(
@@ -82,14 +118,7 @@ export function createMcpServer(): McpServer {
         timeoutMs: z.number().int().positive().optional(),
       },
     },
-    async ({ domain, timeoutMs }) => {
-      try {
-        const result = await runAudit(domain, { timeoutMs, includeWafCheck: false });
-        return jsonResult(checkRobotsTxtReport(result));
-      } catch (error) {
-        return errorResult(error);
-      }
-    },
+    async ({ domain, timeoutMs }) => handleCheckRobotsTxt({ domain, timeoutMs }),
   );
 
   server.registerTool(
@@ -103,14 +132,7 @@ export function createMcpServer(): McpServer {
         timeoutMs: z.number().int().positive().optional(),
       },
     },
-    async ({ url, timeoutMs }) => {
-      try {
-        const result = await inspectSchema(url, { timeoutMs });
-        return jsonResult(result);
-      } catch (error) {
-        return errorResult(error);
-      }
-    },
+    async ({ url, timeoutMs }) => handleCheckSchema({ url, timeoutMs }),
   );
 
   server.registerPrompt(

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseHtml } from "../src/parse/html.js";
+import { flattenJsonLd, hasNoindex, parseHtml, robotsDirectives } from "../src/parse/html.js";
 import { looksLikeHtml } from "../src/parse/llms.js";
 import { HEALTHY_HTML } from "./fixtures/healthy-site.js";
 
@@ -28,6 +28,25 @@ describe("HTML / JSON-LD extraction", () => {
     const parsed = parseHtml(`<!doctype html><html><body><div id="root"></div><p>You need to enable JavaScript to run this app.</p></body></html>`);
     expect(parsed.spaMarkers.some((marker) => marker.includes("root"))).toBe(true);
     expect(parsed.spaMarkers).toContain("enable JavaScript message");
+  });
+
+  it("detects nested JSON-LD entity types and sameAs links", () => {
+    const nodes = flattenJsonLd({
+      "@type": "WebPage",
+      publisher: {
+        "@type": "Organization",
+        name: "Northstar",
+        sameAs: ["https://www.linkedin.com/company/northstar-analytics"],
+      },
+    });
+    const org = nodes.find((node) => node["@type"] === "Organization");
+    expect(org?.sameAs).toEqual(["https://www.linkedin.com/company/northstar-analytics"]);
+  });
+
+  it("detects bot-prefixed X-Robots-Tag noindex directives", () => {
+    expect(hasNoindex(robotsDirectives("googlebot: noindex"))).toBe(true);
+    expect(hasNoindex(robotsDirectives("noindex, nofollow"))).toBe(true);
+    expect(hasNoindex(robotsDirectives("index,follow"))).toBe(false);
   });
 
   it("strips scripts and styles from visible text", () => {

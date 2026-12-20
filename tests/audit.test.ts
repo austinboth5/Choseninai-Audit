@@ -73,6 +73,86 @@ describe("audit engine", () => {
     expect(result.score).toBeLessThanOrEqual(100);
   });
 
+  it("does not penalize utility robots.txt disallows", async () => {
+    const site = {
+      ...healthySite,
+      routes: {
+        ...healthySite.routes,
+        "/robots.txt": {
+          headers: { "content-type": "text/plain" },
+          body: "User-agent: *\nAllow: /\nDisallow: /wp-admin/\nDisallow: /api/\nSitemap: https://example.com/sitemap.xml\n",
+        },
+      },
+    };
+    const result = await runAudit("example.com", { includeWafCheck: false }, createFixtureDeps(site));
+    expect(result.crawlers.every((bot) => bot.status === "allowed")).toBe(true);
+    expect(result.subscores.aiCrawlers.score).toBe(30);
+    expect(result.findings.some((item) => item.id.startsWith("partial-"))).toBe(false);
+  });
+
+  it("flags SPA shells as P0 and short SSR pages as non-P0", async () => {
+    const spa = {
+      ...healthySite,
+      routes: {
+        ...healthySite.routes,
+        "/": {
+          headers: { "content-type": "text/html" },
+          body: '<!doctype html><html><head><title>App</title></head><body><div id="root"></div></body></html>',
+        },
+      },
+    };
+    const thin = {
+      ...healthySite,
+      routes: {
+        ...healthySite.routes,
+        "/": {
+          headers: { "content-type": "text/html" },
+          body: "<!doctype html><html><head><title>Short Co</title><meta name=\"description\" content=\"Short page\"><link rel=\"canonical\" href=\"https://example.com/\"></head><body><h1>Short Co</h1><p>Hello world.</p></body></html>",
+        },
+      },
+    };
+    const spaResult = await runAudit("example.com", { includeWafCheck: false }, createFixtureDeps(spa));
+    const thinResult = await runAudit("example.com", { includeWafCheck: false }, createFixtureDeps(thin));
+    expect(spaResult.findings.some((item) => item.id === "ssr-shell" && item.severity === "P0 Blocking")).toBe(true);
+    expect(spaResult.p0Count).toBeGreaterThan(0);
+    expect(thinResult.findings.some((item) => item.id === "thin-html-content")).toBe(true);
+    expect(thinResult.findings.some((item) => item.id === "ssr-shell")).toBe(false);
+    expect(thinResult.p0Count).toBe(0);
+  });
+
+  it("resolves relative Sitemap directives against the site origin", async () => {
+    const site = {
+      ...healthySite,
+      routes: {
+        ...healthySite.routes,
+        "/robots.txt": {
+          headers: { "content-type": "text/plain" },
+          body: "User-agent: *\nAllow: /\nSitemap: /sitemap.xml\n",
+        },
+      },
+    };
+    const result = await runAudit("example.com", { includeWafCheck: false }, createFixtureDeps(site));
+    expect(result.indexability.sitemapXml.ok).toBe(true);
+    expect(result.indexability.sitemapXml.url).toBe("https://example.com/sitemap.xml");
+  });
+
+  it("flags bot-prefixed X-Robots-Tag noindex as P0", async () => {
+    const site = {
+      ...healthySite,
+      routes: {
+        ...healthySite.routes,
+        "/": {
+          headers: { "content-type": "text/html", "x-robots-tag": "googlebot: noindex" },
+          body: healthySite.routes["/"] && "body" in (healthySite.routes["/"] as object)
+            ? (healthySite.routes["/"] as { body: string }).body
+            : "",
+        },
+      },
+    };
+    const result = await runAudit("example.com", { includeWafCheck: false }, createFixtureDeps(site));
+    expect(result.findings.some((item) => item.id === "noindex" && item.severity === "P0 Blocking")).toBe(true);
+  });
+
   it("detects WAF challenge signatures on AI user agents", async () => {
     const site = {
       ...healthySite,

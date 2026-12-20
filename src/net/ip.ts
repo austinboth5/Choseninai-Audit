@@ -165,6 +165,31 @@ export function isBlockedIPv6(ip: string): boolean {
     return true;
   }
 
+  // Transition / tunnel prefixes that can embed or reach private IPv4 space.
+  // 2002::/16 6to4
+  if (b0 === 0x20 && b1 === 0x02) return true;
+  // 2001::/32 Teredo
+  if (b0 === 0x20 && b1 === 0x01 && b2 === 0x00 && b3 === 0x00) return true;
+  // 64:ff9b::/96 NAT64 well-known prefix and 64:ff9b:1::/48 local-use NAT64
+  if (b0 === 0x00 && b1 === 0x64 && b2 === 0xff && b3 === 0x9b) return true;
+  // ::ffff:0:0/96 IPv4-translated (SIIT) addresses
+  if (
+    b0 === 0 &&
+    b1 === 0 &&
+    bytes[2] === 0 &&
+    bytes[3] === 0 &&
+    bytes[4] === 0 &&
+    bytes[5] === 0 &&
+    bytes[6] === 0 &&
+    bytes[7] === 0 &&
+    bytes[8] === 0xff &&
+    bytes[9] === 0xff &&
+    bytes[10] === 0 &&
+    bytes[11] === 0
+  ) {
+    return true;
+  }
+
   return false;
 }
 

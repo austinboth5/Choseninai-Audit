@@ -2,7 +2,7 @@ import { AuditError, NetworkError, SsrfError } from "../errors.js";
 import type { HttpDeps } from "../net/fetch.js";
 import { defaultHttpDeps, safeFetch } from "../net/fetch.js";
 import { normalizeTarget, originOf } from "../net/url.js";
-import { parseHtml, robotsDirectives, jsonLdSameAs, jsonLdTypes } from "../parse/html.js";
+import { parseHtml, robotsDirectives, jsonLdSameAs, jsonLdTypes, hasNoindex } from "../parse/html.js";
 import { analyzeLlmsTxt, looksLikeHtml } from "../parse/llms.js";
 import {
   evaluateBotAccess,
@@ -330,7 +330,7 @@ export async function runAudit(
   for (const candidate of sitemapCandidates.slice(0, 3)) {
     let resolved: string;
     try {
-      resolved = normalizeTarget(candidate).toString();
+      resolved = normalizeTarget(new URL(candidate, `${origin}/`).toString()).toString();
     } catch (error) {
       if (error instanceof SsrfError) {
         sitemapDetail = `Sitemap URL blocked: ${candidate}`;
@@ -369,7 +369,7 @@ export async function runAudit(
     );
   }
 
-  const noindex = allDirectives.some((item) => item === "noindex" || item.startsWith("noindex"));
+  const noindex = hasNoindex(allDirectives);
   const noai = allDirectives.some((item) => item === "noai" || item === "noimageai");
   if (!noindex) indexScore += 4;
   else {
@@ -441,7 +441,7 @@ export async function runAudit(
   else if (html.wordCount >= 40 && !spaShell) indexScore += 3;
   else if (html.wordCount >= 40) indexScore += 1;
 
-  if (spaShell || html.wordCount < 40) {
+  if (spaShell) {
     findings.push(
       finding(
         "ssr-shell",
@@ -449,6 +449,16 @@ export async function runAudit(
         "Homepage looks like a JS-only SPA shell",
         `Raw HTML visible word count is ${html.wordCount}. Markers: ${html.spaMarkers.join(", ") || "none"}. Many AI crawlers do not execute JavaScript, so they see an empty page.`,
         "Server-render or prerender the homepage so the raw HTML includes the headline, product summary, and primary copy.\n<!-- Avoid empty roots such as: <div id=\"root\"></div> -->",
+      ),
+    );
+  } else if (html.wordCount < 40) {
+    findings.push(
+      finding(
+        "thin-html-content",
+        "P1 High",
+        "Homepage raw HTML has very little visible copy",
+        `Only ${html.wordCount} visible words were found after stripping scripts, styles, and tags. The page is server-rendered, but the copy is too thin for reliable citation.`,
+        "Include the product headline, who it is for, and a short feature summary in the server-rendered HTML.",
       ),
     );
   } else if (html.wordCount < 120) {
@@ -811,6 +821,94 @@ export function checkRobotsTxtReport(result: AuditResult) {
         item.id.startsWith("training-") ||
         item.id.startsWith("robots-"),
     ),
+  };
+}
+
+export async function inspectRobotsTxt(
+  target: string,
+  options: { timeoutMs?: number } = {},
+  deps: HttpDeps = defaultHttpDeps,
+) {
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const start = normalizeTarget(target);
+  const origin = originOf(start);
+  const robotsUrl = `${origin}/robots.txt`;
+  const findings: Finding[] = [];
+
+  let robotsStatus: number | null = null;
+  let robotsUnreachable = false;
+  let robotsUnavailable = false;
+  let parsedRobots: ParsedRobots = { groups: [], sitemaps: [] };
+
+  try {
+    const robotsRes = await safeFetch(robotsUrl, { timeoutMs }, deps);
+    robotsStatus = robotsRes.status;
+    if (robotsRes.status >= 500) {
+      robotsUnreachable = true;
+    } else if (robotsRes.status >= 400) {
+      robotsUnavailable = true;
+    } else if (looksLikeHtml(robotsRes.headers.get("content-type"), robotsRes.body)) {
+      robotsUnavailable = true;
+      findings.push(
+        finding(
+          "robots-soft-404",
+          "P1 High",
+          "robots.txt looks like an HTML soft-404",
+          "The /robots.txt URL returned HTML instead of a robots.txt document, so crawler rules cannot be trusted.",
+          "Serve a real text/plain robots.txt at /robots.txt (HTTP 200) or a genuine 404. Do not rewrite missing files to the HTML app shell.",
+        ),
+      );
+    } else {
+      parsedRobots = parseRobotsTxt(robotsRes.body);
+    }
+  } catch (error) {
+    if (error instanceof SsrfError) throw error;
+    robotsUnreachable = true;
+  }
+
+  const crawlers: CrawlerResult[] = AI_BOTS.map((bot) => {
+    if (robotsUnreachable) {
+      return {
+        token: bot.token,
+        category: bot.category,
+        status: "blocked" as const,
+        matchedRule: "robots.txt unreachable (RFC 9309 assumes complete disallow)",
+        group: "none" as const,
+        citationCritical: bot.citationCritical,
+      };
+    }
+    if (robotsUnavailable) {
+      return {
+        token: bot.token,
+        category: bot.category,
+        status: "allowed" as const,
+        matchedRule: "robots.txt unavailable (RFC 9309 allows access)",
+        group: "none" as const,
+        citationCritical: bot.citationCritical,
+      };
+    }
+    const access = evaluateBotAccess(parsedRobots, bot.token);
+    return {
+      token: bot.token,
+      category: bot.category,
+      status: access.status,
+      matchedRule: access.matchedRule,
+      group: access.group,
+      citationCritical: bot.citationCritical,
+    };
+  });
+
+  return {
+    domain: start.hostname,
+    robots: {
+      status: robotsStatus,
+      reachable: !robotsUnreachable && !robotsUnavailable,
+      unavailable: robotsUnavailable,
+      unreachable: robotsUnreachable,
+      sitemaps: parsedRobots.sitemaps,
+    },
+    crawlers,
+    findings,
   };
 }
 

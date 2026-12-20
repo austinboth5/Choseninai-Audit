@@ -147,6 +147,12 @@ Copy the skill into your agent skills directory:
 mkdir -p .cursor/skills && cp -R skills/choseninai-audit .cursor/skills/
 ```
 
+One-line install from GitHub:
+
+```bash
+mkdir -p .cursor/skills/choseninai-audit && curl -fsSL https://raw.githubusercontent.com/austinboth5/Choseninai-Audit/main/skills/choseninai-audit/SKILL.md -o .cursor/skills/choseninai-audit/SKILL.md
+```
+
 The skill lives at [`skills/choseninai-audit/SKILL.md`](skills/choseninai-audit/SKILL.md). It runs the technical audit first, then a 5-question buyer check in the current assistant.
 
 ## What the score measures

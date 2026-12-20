@@ -1,5 +1,9 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
-import { main, parseArgs } from "../src/cli.js";
+import { isCliDirectRun, main, parseArgs } from "../src/cli.js";
 import { renderMarkdown } from "../src/report/markdown.js";
 import { renderTerminal } from "../src/report/terminal.js";
 import { runAudit } from "../src/audit/run.js";
@@ -34,6 +38,37 @@ describe("CLI process", () => {
     stdout.mockRestore();
   });
 
+  it("returns exit 0 for a healthy fixture and exit 1 when a P0 is present", async () => {
+    const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    await expect(
+      main(["example.com", "--json", "--no-waf"], createFixtureDeps(healthySite)),
+    ).resolves.toBe(0);
+
+    const blocked = {
+      ...healthySite,
+      routes: {
+        ...healthySite.routes,
+        "/robots.txt": {
+          headers: { "content-type": "text/plain" },
+          body: "User-agent: OAI-SearchBot\nDisallow: /\n\nUser-agent: *\nAllow: /\n",
+        },
+      },
+    };
+    await expect(
+      main(["example.com", "--json", "--no-waf"], createFixtureDeps(blocked)),
+    ).resolves.toBe(1);
+    stdout.mockRestore();
+  });
+
+  it("treats an npx-style symlink as a direct CLI run", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "choseninai-audit-"));
+    const target = path.resolve("src/cli.ts");
+    const link = path.join(dir, "choseninai-audit");
+    fs.symlinkSync(target, link);
+    expect(isCliDirectRun(link, pathToFileURL(target).href)).toBe(true);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
   it("exits 2 for loopback SSRF targets without making a public network call", async () => {
     const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     await expect(main(["http://127.0.0.1"])).resolves.toBe(2);
@@ -50,5 +85,6 @@ describe("reports", () => {
     expect(human).toContain(CTA_LINE);
     expect(markdown).toContain(CTA_LINE);
     expect(renderTerminal(result, { quiet: true })).not.toContain(CTA_LINE);
+    expect(renderMarkdown(result, { cta: false })).not.toContain(CTA_LINE);
   });
 });

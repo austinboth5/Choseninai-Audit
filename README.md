@@ -129,6 +129,8 @@ Codex:
 codex mcp add choseninai-audit -- npx -y choseninai-audit mcp
 ```
 
+Official MCP Registry metadata lives in [`server.json`](server.json). The npm package publishes `mcpName` so the registry can verify ownership. `server.json` stays at the repo root for `mcp-publisher` and is omitted from the npm tarball.
+
 Tools (read-only, zero API keys):
 
 - `audit_domain({ domain, includeWafCheck?, timeoutMs? })`

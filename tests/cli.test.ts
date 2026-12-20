@@ -34,7 +34,7 @@ describe("CLI process", () => {
     expect(stdout.mock.calls.map((call) => String(call[0])).join("")).toMatch(/Usage:/);
     stdout.mockClear();
     await expect(main(["--version"])).resolves.toBe(0);
-    expect(stdout.mock.calls.map((call) => String(call[0])).join("")).toContain("0.1.0");
+    expect(stdout.mock.calls.map((call) => String(call[0])).join("")).toContain("0.1.1");
     stdout.mockRestore();
   });
 

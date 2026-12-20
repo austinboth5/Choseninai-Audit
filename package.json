@@ -1,17 +1,18 @@
 {
   "name": "choseninai-audit",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Zero-API-key CLI, MCP server, and agent skill to audit AI crawler readiness (robots.txt, llms.txt, SSR, JSON-LD, WAF) — by Chosen in AI.",
   "type": "module",
   "license": "MIT",
   "author": "Austin Both",
   "homepage": "https://choseninai.com",
+  "mcpName": "io.github.austinboth5/choseninai-audit",
   "repository": {
     "type": "git",
-    "url": "https://github.com/austinboth5/Choseninai-Audit.git"
+    "url": "git+https://github.com/austinboth5/Choseninai-Audit.git"
   },
   "bin": {
-    "choseninai-audit": "./dist/cli.js"
+    "choseninai-audit": "dist/cli.js"
   },
   "files": [
     "dist",

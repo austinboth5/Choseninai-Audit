@@ -1,0 +1,52 @@
+{
+  "name": "choseninai-audit",
+  "version": "0.1.0",
+  "description": "Zero-API-key CLI, MCP server, and agent skill to audit AI crawler readiness (robots.txt, llms.txt, SSR, JSON-LD, WAF) — by Chosen in AI.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Austin Both",
+  "homepage": "https://choseninai.com",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/austinboth5/Choseninai-Audit.git"
+  },
+  "bin": {
+    "choseninai-audit": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "skills",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "prepack": "npm run build"
+  },
+  "keywords": [
+    "ai-seo",
+    "geo",
+    "aeo",
+    "llms-txt",
+    "mcp",
+    "agent-skills",
+    "seo-audit",
+    "ai-visibility"
+  ],
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.1",
+    "tsup": "^9.0.0",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

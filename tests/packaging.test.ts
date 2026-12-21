@@ -60,7 +60,22 @@ describe("0.3.0 packaging metadata", () => {
         packageArguments?: Array<{ type?: string; value?: string }>;
       }>;
       remotes?: Array<{ type?: string; url?: string }>;
+      title?: string;
+      websiteUrl?: string;
+      icons?: Array<{ src?: string; mimeType?: string; sizes?: string[] }>;
     };
+
+    // Display fields the registry and its directories show: a name, a homepage, and square PNG icons over HTTPS.
+    expect(serverJson.title).toBe("Chosen in AI Audit");
+    expect(serverJson.websiteUrl).toBe("https://choseninai.com/mcp");
+    expect(serverJson.icons?.length).toBeGreaterThan(0);
+    for (const icon of serverJson.icons ?? []) {
+      expect(icon.src).toMatch(/^https:\/\/choseninai\.com\/icon-\d+\.png$/);
+      expect(icon.src?.length).toBeLessThanOrEqual(255);
+      expect(icon.mimeType).toBe("image/png");
+      const px = icon.src?.match(/icon-(\d+)\.png$/)?.[1];
+      expect(icon.sizes).toEqual([`${px}x${px}`]);
+    }
 
     expect(packageJson.version).toBe(VERSION);
     expect(serverJson.version).toBe(VERSION);

@@ -42,6 +42,15 @@ function renderFindings(findings: Finding[], severity: Finding["severity"], ansi
   return lines;
 }
 
+export function scaleNote(result: AuditResult): string {
+  const skipped = [
+    ...(result.wafSkipped ? ["WAF check skipped"] : []),
+    ...(result.schema.entityChecksSkipped ? ["homepage-only schema checks skipped"] : []),
+  ].join("; ");
+  const text = `${skipped}; remaining ${result.scaledFrom} points rescaled to 100.`;
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 export function renderTerminal(
   result: AuditResult,
   options: { ansi?: boolean; quiet?: boolean; cta?: boolean } = {},
@@ -50,16 +59,20 @@ export function renderTerminal(
   if (options.quiet) {
     const p1 = result.findings.filter((item) => item.severity === "P1 High").length;
     const p2 = result.findings.filter((item) => item.severity === "P2 Polish").length;
-    return `${result.domain}  ${result.score}/100  P0:${result.p0Count} P1:${p1} P2:${p2}`;
+    const target = result.mode === "page" ? result.page.requested : result.domain;
+    return `${target}  ${result.score}/100  P0:${result.p0Count} P1:${p1} P2:${p2}`;
   }
 
   const lines: string[] = [];
   lines.push(`${color(ansi, BOLD, PACKAGE_NAME)}  ${result.domain}`);
+  if (result.mode === "page") {
+    lines.push(color(ansi, DIM, `Page audit: ${result.page.requested}`));
+  }
   lines.push(
     `${color(ansi, BOLD, "AI Search Readiness")}  ${color(ansi, CYAN, `${result.score}/100`)}`,
   );
-  if (result.wafSkipped) {
-    lines.push(color(ansi, DIM, "WAF check skipped; remaining 85 points rescaled to 100."));
+  if (result.scaledFrom !== null) {
+    lines.push(color(ansi, DIM, scaleNote(result)));
   }
   lines.push("");
   const scores = [
@@ -74,7 +87,7 @@ export function renderTerminal(
     lines.push(`  ${pad(sub.label, 28)}${value}`);
   }
 
-  const categories: BotCategory[] = ["search", "live", "training"];
+  const categories: BotCategory[] = ["search", "live", "training", "index"];
   for (const category of categories) {
     lines.push("");
     const heading =

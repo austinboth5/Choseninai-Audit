@@ -38,10 +38,10 @@ Inspect the current repo. Typical fix targets:
 
 | Finding area | What to change |
 | --- | --- |
-| `robots.txt` | Allow Search/RAG bots (`OAI-SearchBot`, `Claude-SearchBot`, `PerplexityBot`) and Live user-fetch bots (`ChatGPT-User`, `Claude-User`, `Perplexity-User`) unless the user wants them blocked. Keep training opt-outs explicit. |
+| `robots.txt` | Allow Googlebot, Bingbot, Search/RAG bots (`OAI-SearchBot`, `Claude-SearchBot`, `PerplexityBot`) and Live user-fetch bots (`ChatGPT-User`, `Claude-User`, `Perplexity-User`) unless the user wants them blocked. Keep training opt-outs explicit. |
 | `llms.txt` | Add or repair `/llms.txt` as Markdown with an H1, a blockquote summary, and section links. Reject HTML soft-404s. |
 | JSON-LD | Add valid `Organization` / `WebSite` (and `Product` or `SoftwareApplication` when they apply) with `sameAs` URLs that already exist. |
-| SSR / raw HTML | Server-render the homepage headline, summary, title, description, and canonical. Remove `noindex` unless the page must stay private. |
+| SSR / raw HTML | Server-render the homepage headline, summary, title, description, and canonical. Remove `noindex` unless the page must stay private. Remove `nosnippet`, `max-snippet:0`, and wide `data-nosnippet` parts unless hiding text from Google is intended. |
 
 Do not invent product claims, prices, or `sameAs` profiles. Use facts already in the repo or on the live site.
 

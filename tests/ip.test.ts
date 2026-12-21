@@ -45,6 +45,7 @@ describe("IPv6 SSRF blocking", () => {
     "64:ff9b:1::1",
     "::ffff:0:7f00:1",
     "2001:0:4136:e378::1",
+    "100::1",
   ])("blocks %s", (ip) => {
     expect(isBlockedIPv6(ip)).toBe(true);
     expect(isBlockedIp(ip)).toBe(true);
@@ -74,5 +75,13 @@ describe("URL normalization and IP literals", () => {
 
   it("rejects localhost hostnames", () => {
     expect(() => normalizeTarget("http://localhost/")).toThrow(/Blocked hostname/);
+  });
+
+  it("rejects blocked names with several trailing dots and reverse-DNS .arpa names", () => {
+    expect(() => normalizeTarget("http://localhost../")).toThrow(/Blocked hostname/);
+    expect(() => normalizeTarget("http://metadata.google.internal.../")).toThrow(/Blocked hostname/);
+    expect(() => normalizeTarget("http://1.0.0.127.in-addr.arpa/")).toThrow(/Blocked hostname/);
+    expect(() => normalizeTarget("http://router.home.arpa/")).toThrow(/Blocked hostname/);
+    expect(normalizeTarget("example.com.").hostname).toBe("example.com.");
   });
 });

@@ -25,6 +25,33 @@ describe("CLI parsing", () => {
     expect(options.timeoutMs).toBe(1500);
     expect(options.quiet).toBe(true);
   });
+
+  it("parses --page in both forms and refuses a missing value", () => {
+    expect(parseArgs(["example.com", "--page", "/pricing"]).page).toBe("/pricing");
+    expect(parseArgs(["example.com", "--page=/docs?x=1"]).page).toBe("/docs?x=1");
+    expect(parseArgs(["example.com"]).page).toBeUndefined();
+    expect(() => parseArgs(["example.com", "--page"])).toThrow(/--page requires/);
+    expect(() => parseArgs(["example.com", "--page="])).toThrow(/--page requires/);
+    expect(() => parseArgs(["example.com", "--page", "--json"])).toThrow(/--page requires/);
+  });
+});
+
+describe("CLI --page", () => {
+  it("audits one page, prints page mode, and exits 2 for a page on another host", async () => {
+    const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const site = { ...healthySite, routes: { ...healthySite.routes, "/pricing": healthySite.routes["/"]! } };
+    await expect(main(["example.com", "--json", "--no-waf", "--page", "/pricing"], createFixtureDeps(site))).resolves.toBe(0);
+    const printed = stdout.mock.calls.map((call) => String(call[0])).join("");
+    expect(JSON.parse(printed)).toMatchObject({ mode: "page", page: { path: "/pricing" } });
+    stdout.mockClear();
+    await expect(main(["example.com", "--page", "https://other.example/x"], createFixtureDeps(site))).resolves.toBe(2);
+    expect(stderr.mock.calls.map((call) => String(call[0])).join("")).toMatch(/same site/);
+    await expect(main(["--help"])).resolves.toBe(0);
+    expect(stdout.mock.calls.map((call) => String(call[0])).join("")).toContain("--page <path>");
+    stdout.mockRestore();
+    stderr.mockRestore();
+  });
 });
 
 describe("CLI process", () => {
@@ -34,7 +61,7 @@ describe("CLI process", () => {
     expect(stdout.mock.calls.map((call) => String(call[0])).join("")).toMatch(/Usage:/);
     stdout.mockClear();
     await expect(main(["--version"])).resolves.toBe(0);
-    expect(stdout.mock.calls.map((call) => String(call[0])).join("")).toContain("0.2.1");
+    expect(stdout.mock.calls.map((call) => String(call[0])).join("")).toContain("0.3.0");
     stdout.mockRestore();
   });
 

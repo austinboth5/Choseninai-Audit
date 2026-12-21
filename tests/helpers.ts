@@ -69,3 +69,17 @@ export function streamOfSize(bytes: number): ReadableStream<Uint8Array> {
     },
   });
 }
+
+/** Fixture deps that also record every URL fetched, for tests that must prove zero (or an exact count of) requests. */
+export function recordingDeps(site: FixtureSite): HttpDeps & { fetches: string[] } {
+  const base = createFixtureDeps(site);
+  const fetches: string[] = [];
+  return {
+    fetches,
+    lookup: base.lookup,
+    fetch: async (input, init) => {
+      fetches.push(new URL(String(input)).toString());
+      return base.fetch(input, init);
+    },
+  };
+}

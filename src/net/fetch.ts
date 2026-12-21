@@ -27,6 +27,8 @@ export type SafeResponse = {
   body: string;
   bytes: number;
   redirected: boolean;
+  /** The body was cut at the size cap, so the page may be missing its end. */
+  truncated: boolean;
 };
 
 export type SafeFetchOptions = {
@@ -185,32 +187,39 @@ export async function pinnedRequest(
   });
 }
 
+/**
+ * Reads at most `maxBytes` of the body. A longer body is cut at the cap and marked `truncated`, so the page may be
+ * missing its end. Memory stays bounded either way.
+ */
 async function readBodyCapped(
   response: Response,
   maxBytes: number,
-): Promise<{ body: string; bytes: number }> {
+): Promise<{ body: string; bytes: number; truncated: boolean }> {
   if (!response.body) {
     const buffer = Buffer.from(await response.arrayBuffer());
-    if (buffer.byteLength > maxBytes) {
-      throw new NetworkError(`Response exceeded ${maxBytes} byte limit.`);
-    }
-    return { body: buffer.toString("utf8"), bytes: buffer.byteLength };
+    const sliced = buffer.byteLength > maxBytes ? buffer.subarray(0, maxBytes) : buffer;
+    return { body: sliced.toString("utf8"), bytes: sliced.byteLength, truncated: buffer.byteLength > maxBytes };
   }
 
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let received = 0;
+  let truncated = false;
 
   try {
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
       if (!value) continue;
-      received += value.byteLength;
-      if (received > maxBytes) {
-        await reader.cancel();
-        throw new NetworkError(`Response exceeded ${maxBytes} byte limit.`);
+      const room = maxBytes - received;
+      if (value.byteLength > room) {
+        if (room > 0) chunks.push(value.subarray(0, room));
+        received += Math.max(room, 0);
+        truncated = true;
+        await reader.cancel().catch(() => undefined);
+        break;
       }
+      received += value.byteLength;
       chunks.push(value);
     }
   } catch (error) {
@@ -220,7 +229,7 @@ async function readBodyCapped(
   }
 
   const body = Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))).toString("utf8");
-  return { body, bytes: received };
+  return { body, bytes: received, truncated };
 }
 
 async function discardBody(response: Response): Promise<void> {
@@ -302,10 +311,11 @@ export async function safeFetch(
         body: "",
         bytes: 0,
         redirected,
+        truncated: false,
       };
     }
 
-    const { body, bytes } = await readBodyCapped(response, maxBytes);
+    const { body, bytes, truncated } = await readBodyCapped(response, maxBytes);
     return {
       url: current.toString(),
       status: response.status,
@@ -313,6 +323,7 @@ export async function safeFetch(
       body,
       bytes,
       redirected,
+      truncated,
     };
   }
 

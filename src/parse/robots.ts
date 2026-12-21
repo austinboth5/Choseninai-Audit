@@ -77,29 +77,36 @@ function decodeUnreserved(input: string): string {
   });
 }
 
-function patternToRegex(pattern: string): RegExp {
-  let source = "^";
-  for (let i = 0; i < pattern.length; i++) {
-    const ch = pattern[i] ?? "";
-    if (ch === "*") {
-      source += ".*";
-    } else if (ch === "$" && i === pattern.length - 1) {
-      source += "$";
-    } else {
-      source += ch.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
-    }
+/**
+ * RFC 9309 match: `*` is any run of characters, a final `$` anchors the end, anything else is literal, and the rule is
+ * a prefix match. Done with `startsWith`/`indexOf` instead of a regex: the path can come from the
+ * caller (`page`) and the pattern from the audited site, and a regex of many `.*` backtracks exponentially
+ * (`Disallow: /*a*a*a*a*a*a*a*a*a*a*a*a*b` against a long path of `a`s). Taking each middle segment at its leftmost
+ * match is exact for `*`-only patterns.
+ */
+export function robotsPatternMatches(pattern: string, path: string): boolean {
+  const anchored = pattern.endsWith("$");
+  const parts = (anchored ? pattern.slice(0, -1) : pattern).split("*");
+  const first = parts[0] ?? "";
+  if (!path.startsWith(first)) return false;
+  if (parts.length === 1) return anchored ? path.length === first.length : true;
+  let pos = first.length;
+  for (let i = 1; i < parts.length - 1; i += 1) {
+    const part = parts[i] ?? "";
+    const at = path.indexOf(part, pos);
+    if (at === -1) return false;
+    pos = at + part.length;
   }
-  if (!pattern.endsWith("$")) {
-    // Prefix match: remaining path octets are allowed.
-  }
-  return new RegExp(source);
+  const last = parts[parts.length - 1] ?? "";
+  if (anchored) return path.length - last.length >= pos && path.endsWith(last);
+  return path.indexOf(last, pos) !== -1;
 }
 
 function ruleMatches(pattern: string, path: string): boolean {
   if (pattern === "") return false; // empty Disallow means allow all; empty Allow is a no-op
   const normalizedPattern = decodeUnreserved(pattern);
   const normalizedPath = decodeUnreserved(path);
-  return patternToRegex(normalizedPattern).test(normalizedPath);
+  return robotsPatternMatches(normalizedPattern, normalizedPath);
 }
 
 function specificity(pattern: string): number {

@@ -7,7 +7,8 @@ describe("audit engine", () => {
   it("scores a healthy fixture and does not penalize training opt-out", async () => {
     const result = await runAudit("example.com", { includeWafCheck: true }, createFixtureDeps(healthySite));
     expect(result.score).toBeGreaterThanOrEqual(80);
-    expect(result.crawlers).toHaveLength(14);
+    expect(result.crawlers).toHaveLength(16);
+    expect(result.crawlers.slice(14).map((bot) => bot.token)).toEqual(["Googlebot", "Bingbot"]);
     expect(result.crawlers.find((bot) => bot.token === "OAI-SearchBot")?.status).toBe("allowed");
     expect(result.crawlers.find((bot) => bot.token === "GPTBot")?.status).toBe("blocked");
     expect(result.findings.some((item) => item.id === "training-GPTBot")).toBe(true);

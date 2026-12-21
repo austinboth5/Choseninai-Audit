@@ -1,6 +1,7 @@
 import type { AuditResult, Finding } from "../audit/types.js";
 import { CATEGORY_LABEL, type BotCategory } from "../audit/bots.js";
 import { CTA_LINE } from "../version.js";
+import { scaleNote } from "./terminal.js";
 
 function findingSection(findings: Finding[], severity: Finding["severity"]): string {
   const group = findings.filter((item) => item.severity === severity);
@@ -18,9 +19,12 @@ function findingSection(findings: Finding[], severity: Finding["severity"]): str
 export function renderMarkdown(result: AuditResult, options: { cta?: boolean } = {}): string {
   const lines: string[] = [];
   lines.push(`# AI Search Readiness: ${result.domain}`, "");
+  if (result.mode === "page") {
+    lines.push(`**Page:** ${result.page.requested}`, "");
+  }
   lines.push(`**Score:** ${result.score}/100`, "");
-  if (result.wafSkipped) {
-    lines.push("_WAF check skipped; remaining 85 points rescaled to 100._", "");
+  if (result.scaledFrom !== null) {
+    lines.push(`_${scaleNote(result)}_`, "");
   }
   lines.push("| Area | Score |", "| --- | ---: |");
   const subs = [
@@ -35,7 +39,7 @@ export function renderMarkdown(result: AuditResult, options: { cta?: boolean } =
   }
   lines.push(`| **Total** | **${result.score}/100** |`, "");
 
-  const categories: BotCategory[] = ["search", "live", "training"];
+  const categories: BotCategory[] = ["search", "live", "training", "index"];
   for (const category of categories) {
     lines.push(`## ${CATEGORY_LABEL[category]}`, "");
     lines.push("| Bot | Status | Matched rule |", "| --- | --- | --- |");

@@ -6,12 +6,12 @@
     "url": "https://github.com/austinboth5/Choseninai-Audit",
     "source": "github"
   },
-  "version": "0.2.1",
+  "version": "0.3.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "choseninai-audit",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "transport": {
         "type": "stdio"
       },

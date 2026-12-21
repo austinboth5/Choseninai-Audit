@@ -33,6 +33,11 @@ Training — an opt-out is informational and does not by itself decide citation 
 - `Meta-ExternalAgent`
 - `CCBot`
 
+Search bots AI answers depend on. These are not AI crawlers. But Google's AI Overviews and AI Mode are built from what Googlebot reads, and assistants that search the web lean on indexes such as Bing's. A block is `P0 Blocking`:
+
+- `Googlebot`
+- `Bingbot`
+
 `ClaudeBot` is a training crawler. `Claude-SearchBot` and `Claude-User` are not. `GPTBot` is a training crawler. `OAI-SearchBot` and `ChatGPT-User` are not.
 
 ## Step 1 — Audit current access
@@ -81,7 +86,9 @@ User-agent: CCBot
 Disallow: /
 ```
 
-Do not `Disallow: /` for `OAI-SearchBot`, `Claude-SearchBot`, or `PerplexityBot` unless the user explicitly wants those citation crawlers blocked.
+Do not `Disallow: /` for `OAI-SearchBot`, `Claude-SearchBot`, `PerplexityBot`, `Googlebot`, or `Bingbot` unless the user explicitly wants them blocked.
+
+To check the rules for one page, add `--page /pricing` (CLI) or `page` (MCP). The audit then reads robots.txt for that path only.
 
 Serve `robots.txt` as `text/plain`. An HTML soft-404 is not a valid robots file.
 

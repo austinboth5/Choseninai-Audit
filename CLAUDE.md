@@ -1,6 +1,6 @@
 # choseninai-audit
 
-Standalone public CLI, stdio MCP server, hosted Streamable HTTP MCP endpoint, agent skills, and editor plugins for Chosen in AI (`https://choseninai.com`). Package, binary, and skill names stay lowercase: `choseninai-audit`. The GitHub repo is `austinboth5/Choseninai-Audit`. Current version: `0.2.1`. Hosted remote MCP: `https://mcp.choseninai.com/mcp` (free, read-only, no API key or install).
+Standalone public CLI, stdio MCP server, hosted Streamable HTTP MCP endpoint, agent skills, and editor plugins for Chosen in AI (`https://choseninai.com`). Package, binary, and skill names stay lowercase: `choseninai-audit`. The GitHub repo is `austinboth5/Choseninai-Audit`. Current version: `0.3.0`. Hosted remote MCP: `https://mcp.choseninai.com/mcp` (free, read-only, no API key or install).
 
 ## Architecture
 
@@ -10,8 +10,8 @@ Standalone public CLI, stdio MCP server, hosted Streamable HTTP MCP endpoint, ag
 - `server.json` — Official MCP Registry metadata (`io.github.austinboth5/choseninai-audit`); `packages` keep the npm stdio server (`npx -y choseninai-audit mcp`) and `remotes` advertise `{ "type": "streamable-http", "url": "https://mcp.choseninai.com/mcp" }`. Lives at repo root for `mcp-publisher` and is excluded from the npm tarball
 - `package.json#mcpName` — must match `server.json#name` so the registry can verify npm ownership
 - `src/net/` — URL normalization, SSRF IP blocking, DNS-checked fetch with manual redirects
-- `src/parse/` — RFC 9309 robots.txt, HTML/SSR/JSON-LD, llms.txt hygiene
-- `src/audit/` — 14-bot taxonomy, deterministic 0–100 score, P0/P1/P2 findings
+- `src/parse/` — RFC 9309 robots.txt (linear-time path matcher), HTML/SSR/JSON-LD, scoped robots directives and `data-nosnippet` (`directives.ts`, linear-time `scan.ts`), llms.txt hygiene
+- `src/audit/` — 14 AI bots plus Googlebot and Bingbot (`index` group), deterministic 0–100 score, P0/P1/P2 findings, optional same-site `page` audit
 - `src/report/` — terminal, Markdown, JSON renderers
 - `skills/choseninai-audit/SKILL.md` — original agent skill; keep this path intact for `choseninai.com/mcp` links
 - `skills/ai-readiness-audit/`, `skills/llms-txt-generator/`, `skills/ai-crawler-access/`, `skills/comparison-page-builder/` — focused Agent Skills
@@ -32,7 +32,7 @@ npm run typecheck
 npm pack --dry-run
 ```
 
-Node.js >= 20 is required. Start the local MCP server with `npx -y choseninai-audit mcp`. Connect hosted clients to `https://mcp.choseninai.com/mcp`. Audit a domain with `npx choseninai-audit <domain>`. Codex: `codex mcp add choseninai-audit -- npx -y choseninai-audit mcp`. Agent Skills: `npx skills add austinboth5/Choseninai-Audit`. GitHub Action: `austinboth5/Choseninai-Audit@v0.2.1`.
+Node.js >= 20 is required. Start the local MCP server with `npx -y choseninai-audit mcp`. Connect hosted clients to `https://mcp.choseninai.com/mcp`. Audit a domain with `npx choseninai-audit <domain>`. Codex: `codex mcp add choseninai-audit -- npx -y choseninai-audit mcp`. Agent Skills: `npx skills add austinboth5/Choseninai-Audit`. GitHub Action: `austinboth5/Choseninai-Audit@v0.3.0`.
 
 ## Security rules
 

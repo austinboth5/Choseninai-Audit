@@ -1,6 +1,6 @@
 {
   "name": "choseninai-audit",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Zero-API-key CLI, MCP server, and agent skill to audit AI crawler readiness (robots.txt, llms.txt, SSR, JSON-LD, WAF) — by Chosen in AI.",
   "type": "module",
   "license": "MIT",

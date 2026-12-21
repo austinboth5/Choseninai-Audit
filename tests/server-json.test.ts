@@ -23,6 +23,7 @@ type ServerJson = {
     transport?: { type?: string };
     packageArguments?: Array<{ type?: string; value?: string }>;
   }>;
+  remotes?: Array<{ type?: string; url?: string }>;
 };
 
 const root = path.resolve(".");
@@ -48,6 +49,12 @@ describe("MCP Registry metadata", () => {
         }),
       ]),
     );
+    expect(serverJson.remotes).toEqual([
+      {
+        type: "streamable-http",
+        url: "https://mcp.choseninai.com/mcp",
+      },
+    ]);
   });
 
   it("keeps server.json at the repo root for mcp-publisher and out of the npm tarball", () => {

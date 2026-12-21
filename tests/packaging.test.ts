@@ -4,7 +4,8 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const root = path.resolve(".");
-const VERSION = "0.2.0";
+const VERSION = "0.2.1";
+const REMOTE_MCP_URL = "https://mcp.choseninai.com/mcp";
 const MCP_ARGS = ["-y", "choseninai-audit", "mcp"];
 const REPO_URL = "https://github.com/austinboth5/Choseninai-Audit";
 const SKILL_DIRS = [
@@ -40,8 +41,8 @@ function assertMcpCommand(serialized: string): void {
   expect(serialized).not.toContain("--mcp");
 }
 
-describe("0.2.0 packaging metadata", () => {
-  it("keeps server.json aligned with package.json 0.2.0", () => {
+describe("0.2.1 packaging metadata", () => {
+  it("keeps server.json aligned with package.json 0.2.1 and the hosted remote", () => {
     const packageJson = readJson("package.json") as {
       name: string;
       version: string;
@@ -55,8 +56,10 @@ describe("0.2.0 packaging metadata", () => {
       packages?: Array<{
         identifier?: string;
         version?: string;
+        transport?: { type?: string };
         packageArguments?: Array<{ type?: string; value?: string }>;
       }>;
+      remotes?: Array<{ type?: string; url?: string }>;
     };
 
     expect(packageJson.version).toBe(VERSION);
@@ -65,6 +68,7 @@ describe("0.2.0 packaging metadata", () => {
     expect(serverJson.name).toBe("io.github.austinboth5/choseninai-audit");
     expect(serverJson.packages?.[0]?.identifier).toBe(packageJson.name);
     expect(serverJson.packages?.[0]?.version).toBe(VERSION);
+    expect(serverJson.packages?.[0]?.transport?.type).toBe("stdio");
     expect(serverJson.description.length).toBeLessThanOrEqual(100);
     expect(serverJson.$schema).toBe(
       "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
@@ -72,7 +76,36 @@ describe("0.2.0 packaging metadata", () => {
     expect(serverJson.packages?.[0]?.packageArguments).toEqual(
       expect.arrayContaining([expect.objectContaining({ type: "positional", value: "mcp" })]),
     );
+    expect(serverJson.remotes).toEqual([{ type: "streamable-http", url: REMOTE_MCP_URL }]);
     expect(JSON.stringify(serverJson)).not.toContain("--mcp");
+  });
+
+  it("keeps every version-pinned manifest and doc in sync at 0.2.1", () => {
+    const packageLock = readJson("package-lock.json") as {
+      version: string;
+      packages?: Record<string, { version?: string }>;
+    };
+    const versionTs = fs.readFileSync(path.join(root, "src/version.ts"), "utf8");
+    const readme = fs.readFileSync(path.join(root, "README.md"), "utf8");
+    const claude = fs.readFileSync(path.join(root, "CLAUDE.md"), "utf8");
+    const auditWorkflow = fs.readFileSync(path.join(root, ".github/workflows/audit.yml"), "utf8");
+
+    expect(packageLock.version).toBe(VERSION);
+    expect(packageLock.packages?.[""]?.version).toBe(VERSION);
+    expect(versionTs).toContain(`export const VERSION = "${VERSION}"`);
+    expect(readme).toContain(REMOTE_MCP_URL);
+    expect(readme).toContain("austinboth5/Choseninai-Audit@v0.2.1");
+    expect(readme).toContain("npx -y choseninai-audit mcp");
+    expect(readme).toContain("codex mcp add choseninai-audit -- npx -y choseninai-audit mcp");
+    expect(readme).toContain("npx choseninai-audit <domain>");
+    expect(readme).toContain("npx skills add austinboth5/Choseninai-Audit");
+    expect(readme).toContain("includeWafCheck");
+    expect(claude).toContain("Current version: `0.2.1`");
+    expect(claude).toContain(REMOTE_MCP_URL);
+    expect(auditWorkflow).toContain("npx -y choseninai-audit@0.2.1");
+    assertNoRecovo("README.md");
+    assertNoRecovo("CLAUDE.md");
+    assertNoRecovo("server.json");
   });
 
   it("ships five Agent Skills with valid frontmatter and no Recovo mentions", () => {
@@ -197,7 +230,7 @@ describe("0.2.0 packaging metadata", () => {
       }),
     );
     const actionText = fs.readFileSync(actionPath, "utf8");
-    expect(actionText).toContain("npx -y choseninai-audit@0.2.0");
+    expect(actionText).toContain("npx -y choseninai-audit@0.2.1");
     expect(actionText).toContain("GITHUB_STEP_SUMMARY");
     expect(actionText).not.toContain("--mcp");
     assertNoRecovo("action.yml");

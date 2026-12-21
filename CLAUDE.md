@@ -1,12 +1,13 @@
 # choseninai-audit
 
-Standalone public CLI, stdio MCP server, agent skills, and editor plugins for Chosen in AI (`https://choseninai.com`). Package, binary, and skill names stay lowercase: `choseninai-audit`. The GitHub repo is `austinboth5/Choseninai-Audit`. Current version: `0.2.0`.
+Standalone public CLI, stdio MCP server, hosted Streamable HTTP MCP endpoint, agent skills, and editor plugins for Chosen in AI (`https://choseninai.com`). Package, binary, and skill names stay lowercase: `choseninai-audit`. The GitHub repo is `austinboth5/Choseninai-Audit`. Current version: `0.2.1`. Hosted remote MCP: `https://mcp.choseninai.com/mcp` (free, read-only, no API key or install).
 
 ## Architecture
 
 - `src/cli.ts` — CLI entry (`choseninai-audit`, `audit`, `mcp`)
 - `src/mcp.ts` — stdio MCP server (`audit_domain`, `check_robots_txt`, `check_schema`, `buyer_question_check`)
-- `server.json` — Official MCP Registry metadata (`io.github.austinboth5/choseninai-audit`); lives at repo root for `mcp-publisher` and is excluded from the npm tarball
+- Hosted remote Streamable HTTP MCP — `https://mcp.choseninai.com/mcp` for ChatGPT, Claude.ai, Perplexity, Cursor, Claude Code, and Windsurf. Free, read-only, no API key or install. Remote `audit_domain` takes `url` and defaults `includeWafCheck` to `false`; set `includeWafCheck: true` to opt in. Local stdio still takes `domain` and runs the WAF probe unless `includeWafCheck` is `false`.
+- `server.json` — Official MCP Registry metadata (`io.github.austinboth5/choseninai-audit`); `packages` keep the npm stdio server (`npx -y choseninai-audit mcp`) and `remotes` advertise `{ "type": "streamable-http", "url": "https://mcp.choseninai.com/mcp" }`. Lives at repo root for `mcp-publisher` and is excluded from the npm tarball
 - `package.json#mcpName` — must match `server.json#name` so the registry can verify npm ownership
 - `src/net/` — URL normalization, SSRF IP blocking, DNS-checked fetch with manual redirects
 - `src/parse/` — RFC 9309 robots.txt, HTML/SSR/JSON-LD, llms.txt hygiene
@@ -31,7 +32,7 @@ npm run typecheck
 npm pack --dry-run
 ```
 
-Node.js >= 20 is required. Start the MCP server with `npx -y choseninai-audit mcp`. Audit a domain with `npx choseninai-audit <domain>`.
+Node.js >= 20 is required. Start the local MCP server with `npx -y choseninai-audit mcp`. Connect hosted clients to `https://mcp.choseninai.com/mcp`. Audit a domain with `npx choseninai-audit <domain>`. Codex: `codex mcp add choseninai-audit -- npx -y choseninai-audit mcp`. Agent Skills: `npx skills add austinboth5/Choseninai-Audit`. GitHub Action: `austinboth5/Choseninai-Audit@v0.2.1`.
 
 ## Security rules
 

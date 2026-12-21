@@ -2,8 +2,9 @@
 
 ![Chosen in AI choseninai-audit hero: free MIT open-source CLI and MCP server for AI crawler readiness, with docs at choseninai.com/mcp](assets/hero.jpg)
 
-Zero-API-key CLI, stdio MCP server, and agent skills that audit whether AI search crawlers can fetch, read, and cite a public website. Built by [Chosen in AI](https://choseninai.com).
+Zero-API-key CLI, stdio MCP server, hosted Streamable HTTP MCP endpoint, and agent skills that audit whether AI search crawlers can fetch, read, and cite a public website. Built by [Chosen in AI](https://choseninai.com).
 
+- Hosted remote MCP: [`https://mcp.choseninai.com/mcp`](https://mcp.choseninai.com/mcp) — free, read-only, no API key, no install
 - No API keys, no `.env`, no telemetry, no phone-home calls
 - SSRF-safe fetches: DNS is resolved before every request and every redirect hop
 - Deterministic 0–100 AI Search Readiness score with P0 / P1 / P2 findings
@@ -100,7 +101,53 @@ Exit codes:
 
 `--json` prints the full audit object, including sub-scores, per-bot status, schema/`llms.txt` details, WAF probe results, and findings.
 
-## MCP server
+## Hosted remote MCP
+
+The live Streamable HTTP endpoint is free, read-only, and needs no API key or local install:
+
+```
+https://mcp.choseninai.com/mcp
+```
+
+Use it for zero-install setup in ChatGPT, Claude.ai, Perplexity, Cursor, Claude Code, and Windsurf. Remote `audit_domain` defaults `includeWafCheck` to `false` (the remaining 85 points are rescaled to 100). Pass `includeWafCheck: true` to opt in to the UA-based WAF probe. Remote tools take `url` (a domain or page URL). Local stdio still takes `domain` for `audit_domain` / `check_robots_txt` and runs the WAF probe unless you set `includeWafCheck: false`.
+
+**ChatGPT:** Plugins → + → Add custom MCP server. Paste `https://mcp.choseninai.com/mcp` and choose no authentication.
+
+**Claude.ai:** Customize → Connectors → + Add → Add custom connector. Paste `https://mcp.choseninai.com/mcp`.
+
+**Perplexity:** Plugins → Add custom → Add MCP connector → Remote. Enter a name and `https://mcp.choseninai.com/mcp`.
+
+**Cursor** (`mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "choseninai-audit": {
+      "url": "https://mcp.choseninai.com/mcp"
+    }
+  }
+}
+```
+
+**Claude Code:**
+
+```bash
+claude mcp add --transport http choseninai-audit https://mcp.choseninai.com/mcp
+```
+
+**Windsurf** (`mcp_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "choseninai-audit": {
+      "serverUrl": "https://mcp.choseninai.com/mcp"
+    }
+  }
+}
+```
+
+## Local MCP server
 
 ```bash
 npx -y choseninai-audit mcp
@@ -150,13 +197,15 @@ Gemini CLI:
 gemini mcp add choseninai-audit npx -y choseninai-audit mcp
 ```
 
-Official MCP Registry metadata lives in [`server.json`](server.json). The npm package publishes `mcpName` so the registry can verify ownership. `server.json` stays at the repo root for `mcp-publisher` and is omitted from the npm tarball.
+Official MCP Registry metadata lives in [`server.json`](server.json). The npm package publishes `mcpName` so the registry can verify ownership. `server.json` lists both the npm stdio package (`npx -y choseninai-audit mcp`) and the hosted remote (`type: streamable-http`, `url: https://mcp.choseninai.com/mcp`). `server.json` stays at the repo root for `mcp-publisher` and is omitted from the npm tarball.
 
-Tools (read-only, zero API keys):
+Local stdio tools (read-only, zero API keys):
 
 - `audit_domain({ domain, includeWafCheck?, timeoutMs? })`
 - `check_robots_txt({ domain, timeoutMs? })`
 - `check_schema({ url, timeoutMs? })`
+
+Hosted remote tools use `url` instead of `domain` for `audit_domain` and `check_robots_txt`.
 
 Prompt:
 
@@ -208,7 +257,7 @@ jobs:
   audit:
     runs-on: ubuntu-latest
     steps:
-      - uses: austinboth5/Choseninai-Audit@v0.2.0
+      - uses: austinboth5/Choseninai-Audit@v0.2.1
         with:
           url: https://example.com
           min-score: "70"

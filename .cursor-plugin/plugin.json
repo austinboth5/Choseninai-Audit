@@ -1,0 +1,21 @@
+{
+  "name": "choseninai-audit",
+  "displayName": "choseninai-audit",
+  "version": "0.2.0",
+  "description": "Zero-API-key CLI, MCP server, and agent skills to audit AI crawler readiness.",
+  "author": {
+    "name": "Austin Both"
+  },
+  "homepage": "https://choseninai.com",
+  "repository": "https://github.com/austinboth5/Choseninai-Audit",
+  "license": "MIT",
+  "logo": "assets/hero.jpg",
+  "keywords": ["ai-seo", "llms-txt", "mcp", "agent-skills", "ai-visibility"],
+  "skills": "skills",
+  "mcpServers": {
+    "choseninai-audit": {
+      "command": "npx",
+      "args": ["-y", "choseninai-audit", "mcp"]
+    }
+  }
+}

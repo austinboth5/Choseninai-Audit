@@ -1,6 +1,8 @@
 # choseninai-audit
 
-Zero-API-key CLI, stdio MCP server, and agent skill that audit whether AI search crawlers can fetch, read, and cite a public website. Built by [Chosen in AI](https://choseninai.com).
+![Chosen in AI choseninai-audit hero: free MIT open-source CLI and MCP server for AI crawler readiness, with docs at choseninai.com/mcp](assets/hero.jpg)
+
+Zero-API-key CLI, stdio MCP server, and agent skills that audit whether AI search crawlers can fetch, read, and cite a public website. Built by [Chosen in AI](https://choseninai.com).
 
 - No API keys, no `.env`, no telemetry, no phone-home calls
 - SSRF-safe fetches: DNS is resolved before every request and every redirect hop
@@ -123,10 +125,29 @@ Claude Code:
 claude mcp add choseninai-audit -- npx -y choseninai-audit mcp
 ```
 
-Codex:
+Claude Desktop (`claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "choseninai-audit": {
+      "command": "npx",
+      "args": ["-y", "choseninai-audit", "mcp"]
+    }
+  }
+}
+```
+
+Codex CLI:
 
 ```bash
 codex mcp add choseninai-audit -- npx -y choseninai-audit mcp
+```
+
+Gemini CLI:
+
+```bash
+gemini mcp add choseninai-audit npx -y choseninai-audit mcp
 ```
 
 Official MCP Registry metadata lives in [`server.json`](server.json). The npm package publishes `mcpName` so the registry can verify ownership. `server.json` stays at the repo root for `mcp-publisher` and is omitted from the npm tarball.
@@ -141,21 +162,59 @@ Prompt:
 
 - `buyer_question_check({ brand, domain, category, audience? })` — asks the current assistant to run `audit_domain`, generate 5 non-branded buyer questions, answer them with web search, and return a citation scorecard.
 
-## Agent skill
+## Agent skills
 
-Copy the skill into your agent skills directory:
-
-```bash
-mkdir -p .cursor/skills && cp -R skills/choseninai-audit .cursor/skills/
-```
-
-One-line install from GitHub:
+Install every skill from this repository:
 
 ```bash
-mkdir -p .cursor/skills/choseninai-audit && curl -fsSL https://raw.githubusercontent.com/austinboth5/Choseninai-Audit/main/skills/choseninai-audit/SKILL.md -o .cursor/skills/choseninai-audit/SKILL.md
+npx skills add austinboth5/Choseninai-Audit
 ```
 
-The skill lives at [`skills/choseninai-audit/SKILL.md`](skills/choseninai-audit/SKILL.md). It runs the technical audit first, then a 5-question buyer check in the current assistant.
+| Skill | Path | Use when |
+| --- | --- | --- |
+| `choseninai-audit` | [`skills/choseninai-audit/SKILL.md`](skills/choseninai-audit/SKILL.md) | Audit a domain, then run a 5-question buyer check |
+| `ai-readiness-audit` | [`skills/ai-readiness-audit/SKILL.md`](skills/ai-readiness-audit/SKILL.md) | Run the audit and open a PR that fixes failed checks |
+| `llms-txt-generator` | [`skills/llms-txt-generator/SKILL.md`](skills/llms-txt-generator/SKILL.md) | Generate or repair `/llms.txt` from real routes |
+| `ai-crawler-access` | [`skills/ai-crawler-access/SKILL.md`](skills/ai-crawler-access/SKILL.md) | Fix `robots.txt` and WAF/CDN rules for AI crawlers |
+| `comparison-page-builder` | [`skills/comparison-page-builder/SKILL.md`](skills/comparison-page-builder/SKILL.md) | Build evidence-backed `/vs/` and buyer-question pages |
+
+The original `choseninai-audit` skill path is unchanged so existing links from [choseninai.com/mcp](https://choseninai.com/mcp) keep working.
+
+## Plugins
+
+Claude Code marketplace:
+
+```bash
+claude plugin marketplace add austinboth5/Choseninai-Audit
+claude plugin install choseninai-audit@choseninai-audit
+```
+
+Cursor plugin manifest: [`.cursor-plugin/plugin.json`](.cursor-plugin/plugin.json)
+
+Gemini CLI extension:
+
+```bash
+gemini extensions install https://github.com/austinboth5/Choseninai-Audit
+```
+
+Each plugin starts the MCP server with `npx -y choseninai-audit mcp` and loads skills from `skills/`.
+
+## GitHub Action
+
+```yaml
+name: AI visibility audit
+on: pull_request
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: austinboth5/Choseninai-Audit@v0.2.0
+        with:
+          url: https://example.com
+          min-score: "70"
+```
+
+Reusable workflow: [`.github/workflows/audit.yml`](.github/workflows/audit.yml). Inputs: `url`, `min-score`, `fail-on-blocking`, `no-waf`, `timeout`. The job writes a Markdown report to `$GITHUB_STEP_SUMMARY`.
 
 ## What the score measures
 

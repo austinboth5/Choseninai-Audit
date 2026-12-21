@@ -1,5 +1,5 @@
 export const PACKAGE_NAME = "choseninai-audit";
-export const VERSION = "0.1.1";
+export const VERSION = "0.2.0";
 export const USER_AGENT = `${PACKAGE_NAME}/${VERSION} (+https://choseninai.com)`;
 export const CTA_LINE =
   "Want unbiased multi-engine runs, full competitor citation gaps, and a prioritized fix list? https://choseninai.com";

@@ -1,0 +1,85 @@
+name: AI visibility audit
+
+on:
+  workflow_call:
+    inputs:
+      url:
+        description: Public URL or domain to audit
+        required: true
+        type: string
+      min-score:
+        description: Fail when the 0-100 score is below this value. Leave empty to skip.
+        required: false
+        type: string
+        default: ""
+      fail-on-blocking:
+        description: Fail when the audit reports P0 blocking issues
+        required: false
+        type: boolean
+        default: true
+      no-waf:
+        description: Skip the UA-based WAF probe
+        required: false
+        type: boolean
+        default: false
+      timeout:
+        description: Per-request timeout in milliseconds
+        required: false
+        type: string
+        default: "8000"
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Run choseninai-audit
+        env:
+          AUDIT_URL: ${{ inputs.url }}
+          MIN_SCORE: ${{ inputs.min-score }}
+          FAIL_ON_BLOCKING: ${{ inputs.fail-on-blocking }}
+          NO_WAF: ${{ inputs.no-waf }}
+          TIMEOUT_MS: ${{ inputs.timeout }}
+        run: |
+          set -euo pipefail
+          json_file="$(mktemp)"
+          md_file="$(mktemp)"
+          args=(npx -y choseninai-audit@0.2.0 "${AUDIT_URL}" --timeout "${TIMEOUT_MS}" --quiet)
+          if [ "${NO_WAF}" = "true" ]; then
+            args+=(--no-waf)
+          fi
+
+          set +e
+          "${args[@]}" --json > "${json_file}"
+          json_code=$?
+          "${args[@]}" --markdown > "${md_file}"
+          md_code=$?
+          set -e
+
+          if [ "${json_code}" -eq 2 ] || [ "${md_code}" -eq 2 ]; then
+            echo "choseninai-audit failed with a usage, SSRF, or network error." >&2
+            cat "${json_file}" >&2 || true
+            exit 2
+          fi
+
+          {
+            echo "## choseninai-audit"
+            echo
+            cat "${md_file}"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+          score="$(node -e 'const fs=require("fs"); const result=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); process.stdout.write(String(result.score ?? ""));' "${json_file}")"
+
+          if [ "${FAIL_ON_BLOCKING}" = "true" ] && [ "${json_code}" -eq 1 ]; then
+            echo "P0 blocking issues found (score ${score}/100)." >&2
+            exit 1
+          fi
+
+          if [ -n "${MIN_SCORE}" ]; then
+            if [ "${score}" -lt "${MIN_SCORE}" ]; then
+              echo "Score ${score} is below min-score ${MIN_SCORE}." >&2
+              exit 1
+            fi
+          fi

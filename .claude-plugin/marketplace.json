@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "choseninai-audit",
+  "version": "0.2.0",
+  "description": "Chosen in AI plugin marketplace for the choseninai-audit CLI, MCP server, and agent skills.",
+  "owner": {
+    "name": "Austin Both",
+    "url": "https://choseninai.com"
+  },
+  "plugins": [
+    {
+      "name": "choseninai-audit",
+      "source": "./",
+      "description": "Zero-API-key CLI, MCP server, and agent skills to audit AI crawler readiness.",
+      "author": {
+        "name": "Austin Both",
+        "url": "https://choseninai.com"
+      },
+      "homepage": "https://choseninai.com",
+      "repository": "https://github.com/austinboth5/Choseninai-Audit",
+      "license": "MIT"
+    }
+  ]
+}

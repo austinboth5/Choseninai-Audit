@@ -51,7 +51,7 @@ describe("MCP Registry metadata", () => {
   });
 
   it("keeps server.json at the repo root for mcp-publisher and out of the npm tarball", () => {
-    expect(packageJson.files).toEqual(["dist", "skills", "README.md", "LICENSE"]);
+    expect(packageJson.files).toEqual(["dist", "skills", "assets", "README.md", "LICENSE"]);
     expect(packageJson.files).not.toContain("server.json");
     expect(packageJson.mcpName).toBe("io.github.austinboth5/choseninai-audit");
   });

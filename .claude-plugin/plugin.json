@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "choseninai-audit",
+  "displayName": "choseninai-audit",
+  "version": "0.2.0",
+  "description": "Zero-API-key CLI, MCP server, and agent skills to audit AI crawler readiness.",
+  "author": {
+    "name": "Austin Both",
+    "url": "https://choseninai.com"
+  },
+  "homepage": "https://choseninai.com",
+  "repository": "https://github.com/austinboth5/Choseninai-Audit",
+  "license": "MIT",
+  "keywords": ["ai-seo", "llms-txt", "mcp", "agent-skills", "ai-visibility"],
+  "mcpServers": {
+    "choseninai-audit": {
+      "command": "npx",
+      "args": ["-y", "choseninai-audit", "mcp"]
+    }
+  }
+}

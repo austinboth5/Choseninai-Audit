@@ -1,6 +1,6 @@
 # choseninai-audit
 
-Standalone public CLI, stdio MCP server, and agent skill for Chosen in AI (`https://choseninai.com`). Package, binary, and skill names stay lowercase: `choseninai-audit`. The GitHub repo is `austinboth5/Choseninai-Audit`.
+Standalone public CLI, stdio MCP server, agent skills, and editor plugins for Chosen in AI (`https://choseninai.com`). Package, binary, and skill names stay lowercase: `choseninai-audit`. The GitHub repo is `austinboth5/Choseninai-Audit`. Current version: `0.2.0`.
 
 ## Architecture
 
@@ -12,7 +12,12 @@ Standalone public CLI, stdio MCP server, and agent skill for Chosen in AI (`http
 - `src/parse/` — RFC 9309 robots.txt, HTML/SSR/JSON-LD, llms.txt hygiene
 - `src/audit/` — 14-bot taxonomy, deterministic 0–100 score, P0/P1/P2 findings
 - `src/report/` — terminal, Markdown, JSON renderers
-- `skills/choseninai-audit/SKILL.md` — agent skill
+- `skills/choseninai-audit/SKILL.md` — original agent skill; keep this path intact for `choseninai.com/mcp` links
+- `skills/ai-readiness-audit/`, `skills/llms-txt-generator/`, `skills/ai-crawler-access/`, `skills/comparison-page-builder/` — focused Agent Skills
+- `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.cursor-plugin/plugin.json`, `gemini-extension.json` — native plugin manifests; MCP command is `npx -y choseninai-audit mcp`
+- `action.yml` and `.github/workflows/audit.yml` — composite GitHub Action and reusable CI workflow
+- `glama.json` — Glama maintainer claim (`austinboth5`)
+- `assets/hero.jpg` — README hero image
 - `tests/` — offline Vitest suite with mocked HTTP (no live network)
 
 Runtime dependencies are only `@modelcontextprotocol/sdk` and `zod`.
@@ -26,7 +31,7 @@ npm run typecheck
 npm pack --dry-run
 ```
 
-Node.js >= 20 is required.
+Node.js >= 20 is required. Start the MCP server with `npx -y choseninai-audit mcp`. Audit a domain with `npx choseninai-audit <domain>`.
 
 ## Security rules
 

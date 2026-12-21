@@ -15,6 +15,7 @@ type CliOptions = {
   quiet: boolean;
   noWaf: boolean;
   timeoutMs: number;
+  page?: string;
   help: boolean;
   version: boolean;
   command: "audit" | "mcp";
@@ -27,11 +28,14 @@ function printHelp(): void {
 Usage:
   ${PACKAGE_NAME} <domain>
   ${PACKAGE_NAME} audit <domain>
+  ${PACKAGE_NAME} <domain> --page /pricing
   ${PACKAGE_NAME} mcp
 
 Flags:
   --json           Machine-readable JSON (no ANSI, no CTA)
   --markdown       Exportable Markdown report
+  --page <path>    Audit one page on the same site instead of the homepage,
+                   as a path (/pricing) or a full URL on the same host
   --timeout <ms>   Per-request timeout (default ${DEFAULT_TIMEOUT_MS})
   --no-waf         Skip the UA-based WAF probe
   --quiet          Concise summary + exit code only (no CTA)
@@ -70,7 +74,19 @@ export function parseArgs(argv: string[]): CliOptions {
     else if (arg === "--markdown") options.markdown = true;
     else if (arg === "--quiet") options.quiet = true;
     else if (arg === "--no-waf") options.noWaf = true;
-    else if (arg === "--timeout") {
+    else if (arg === "--page") {
+      const value = args.shift();
+      if (value === undefined || value === "" || value.startsWith("--")) {
+        throw new AuditError("--page requires a path such as /pricing or a full URL on the same site.", 2);
+      }
+      options.page = value;
+    } else if (arg.startsWith("--page=")) {
+      const value = arg.slice("--page=".length);
+      if (!value) {
+        throw new AuditError("--page requires a path such as /pricing or a full URL on the same site.", 2);
+      }
+      options.page = value;
+    } else if (arg === "--timeout") {
       const value = args.shift();
       const parsed = Number(value);
       if (!value || !Number.isFinite(parsed) || parsed <= 0) {
@@ -150,6 +166,7 @@ export async function main(argv = process.argv.slice(2), deps?: HttpDeps): Promi
       {
         timeoutMs: options.timeoutMs,
         includeWafCheck: !options.noWaf,
+        page: options.page,
       },
       deps,
     );

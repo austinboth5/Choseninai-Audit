@@ -1,17 +1,19 @@
 import { AuditError, NetworkError, SsrfError } from "../errors.js";
 import type { HttpDeps } from "../net/fetch.js";
 import { defaultHttpDeps, safeFetch } from "../net/fetch.js";
-import { normalizeTarget, originOf } from "../net/url.js";
-import { parseHtml, robotsDirectives, jsonLdSameAs, jsonLdTypes, hasNoindex } from "../parse/html.js";
+import { normalizeTarget, originOf, resolvePageUrl } from "../net/url.js";
+import { readPageDirectives } from "../parse/directives.js";
+import { parseHtml, directiveWords, jsonLdSameAs, jsonLdTypes } from "../parse/html.js";
 import { analyzeLlmsTxt, looksLikeHtml } from "../parse/llms.js";
 import {
   evaluateBotAccess,
+  evaluatePath,
   parseRobotsTxt,
   type ParsedRobots,
 } from "../parse/robots.js";
 import { DEFAULT_TIMEOUT_MS } from "../version.js";
 import {
-  AI_BOTS,
+  ALL_BOTS,
   BASELINE_USER_AGENT,
   WAF_PROBE_BOTS,
   WAF_USER_AGENTS,
@@ -112,6 +114,63 @@ function organizationSnippet(domain: string): string {
   ].join("\n");
 }
 
+/** Points each crawler is worth in the 30-point AI crawlers subscore. Training bots are worth 0. */
+function crawlerPoints(crawler: CrawlerResult): number {
+  if (crawler.category === "index") return 4;
+  if (crawler.category === "search") return crawler.citationCritical ? 3 : 2;
+  if (crawler.category === "live") return 3;
+  return 0;
+}
+
+/**
+ * robots.txt access for every bot. `pagePath` (path and query) reads the rules for that one page: allowed or blocked.
+ * Without it the site-wide view applies: the homepage, plus "partial" when other public paths are blocked.
+ */
+function crawlerResults(
+  parsed: ParsedRobots,
+  robotsUnreachable: boolean,
+  robotsUnavailable: boolean,
+  pagePath: string | null,
+): CrawlerResult[] {
+  return ALL_BOTS.map((bot) => {
+    const base = { token: bot.token, category: bot.category, citationCritical: bot.citationCritical };
+    if (robotsUnreachable) {
+      return {
+        ...base,
+        status: "blocked" as const,
+        matchedRule: "robots.txt unreachable (RFC 9309 assumes complete disallow)",
+        group: "none" as const,
+      };
+    }
+    if (robotsUnavailable) {
+      return {
+        ...base,
+        status: "allowed" as const,
+        matchedRule: "robots.txt unavailable (RFC 9309 allows access)",
+        group: "none" as const,
+      };
+    }
+    if (pagePath !== null) {
+      const decision = evaluatePath(parsed, bot.token, pagePath);
+      return {
+        ...base,
+        status: decision.allowed ? ("allowed" as const) : ("blocked" as const),
+        matchedRule: decision.matchedRule,
+        group: decision.group,
+      };
+    }
+    const access = evaluateBotAccess(parsed, bot.token);
+    return { ...base, status: access.status, matchedRule: access.matchedRule, group: access.group };
+  });
+}
+
+const INDEX_BOT_WHY: Record<string, string> = {
+  Googlebot:
+    "Google's AI Overviews and AI Mode are built from what Googlebot reads. If Googlebot can't crawl it, Google search and its AI answers can't show or quote it.",
+  Bingbot:
+    "Bing's index feeds Bing search and Copilot, and assistants that search the web lean on search indexes such as Bing's. If Bingbot can't crawl it, those answers are less likely to find it.",
+};
+
 export async function runAudit(
   target: string,
   options: AuditOptions = {},
@@ -126,6 +185,14 @@ export async function runAudit(
 
   const robotsUrl = `${origin}/robots.txt`;
   const homeUrl = `${origin}/`;
+  // An optional page on the same site. A page that is the homepage itself runs as a normal site audit.
+  const pageTarget = options.page === undefined ? null : resolvePageUrl(start, options.page);
+  const pageMode = pageTarget !== null && !(pageTarget.pathname === "/" && pageTarget.search === "");
+  const pageUrl = pageMode && pageTarget ? pageTarget.toString() : homeUrl;
+  const pagePath = pageMode && pageTarget ? `${pageTarget.pathname}${pageTarget.search}` : "/";
+  const subject = pageMode ? "This page" : "Homepage";
+  const subjectLower = pageMode ? "this page" : "the homepage";
+  const subjectOwn = pageMode ? "This page's" : "Homepage";
   const sitemapUrl = `${origin}/sitemap.xml`;
   const llmsUrl = `${origin}/llms.txt`;
   const llmsFullUrl = `${origin}/llms-full.txt`;
@@ -166,72 +233,71 @@ export async function runAudit(
 
   let home;
   try {
-    home = await safeFetch(homeUrl, { timeoutMs, userAgent: BASELINE_USER_AGENT }, deps);
+    home = await safeFetch(pageUrl, { timeoutMs, userAgent: BASELINE_USER_AGENT }, deps);
   } catch (error) {
     if (error instanceof SsrfError || error instanceof NetworkError || error instanceof AuditError) {
       throw error;
     }
-    throw new NetworkError(`Failed to fetch homepage ${homeUrl}`);
+    throw new NetworkError(`Failed to fetch ${pageMode ? "page" : "homepage"} ${pageUrl}`);
+  }
+  if (pageMode && (home.status === 404 || home.status === 410)) {
+    throw new AuditError(`${pageUrl} returned HTTP ${home.status}. Check the page address and try again.`);
   }
 
   const html = parseHtml(home.body);
   const xRobots = home.headers.get("x-robots-tag");
-  const metaDirectives = robotsDirectives(html.metaRobots);
-  const headerDirectives = robotsDirectives(xRobots);
-  const allDirectives = [...metaDirectives, ...headerDirectives];
-
-  const crawlers: CrawlerResult[] = AI_BOTS.map((bot) => {
-    if (robotsUnreachable) {
-      return {
-        token: bot.token,
-        category: bot.category,
-        status: "blocked",
-        matchedRule: "robots.txt unreachable (RFC 9309 assumes complete disallow)",
-        group: "none",
-        citationCritical: bot.citationCritical,
-      };
-    }
-    if (robotsUnavailable) {
-      return {
-        token: bot.token,
-        category: bot.category,
-        status: "allowed",
-        matchedRule: "robots.txt unavailable (RFC 9309 allows access)",
-        group: "none",
-        citationCritical: bot.citationCritical,
-      };
-    }
-    const access = evaluateBotAccess(parsedRobots, bot.token);
-    return {
-      token: bot.token,
-      category: bot.category,
-      status: access.status,
-      matchedRule: access.matchedRule,
-      group: access.group,
-      citationCritical: bot.citationCritical,
-    };
+  const allDirectives = [...directiveWords(html.metaRobots), ...directiveWords(xRobots)];
+  const pageDirectives = readPageDirectives({
+    html: home.body,
+    xRobotsTag: xRobots,
+    truncated: home.truncated,
+    trackedBots: ALL_BOTS.map((bot) => bot.token),
   });
 
+  const crawlers = crawlerResults(parsedRobots, robotsUnreachable, robotsUnavailable, pageMode ? pagePath : null);
+  const where = pageMode ? " for this page" : "";
+
   // --- AI Crawlers score (30) ---
-  // Search/RAG: 5 bots × 4 pts = 20; Live: 3 bots × 3 pts = 9; robots.txt usable: 1.
+  // Search bots (Googlebot, Bingbot) 2 × 4; Search/RAG citation bots 3 × 3; other Search/RAG 2 × 2; Live 3 × 3.
   // Training bots never change this score.
   let crawlerScore = 0;
-  if (!robotsUnreachable) crawlerScore += 1;
   for (const crawler of crawlers) {
-    const bot = AI_BOTS.find((item) => item.token === crawler.token);
-    if (!bot || bot.category === "training") continue;
-    const full = bot.category === "search" ? 4 : 3;
+    const full = crawlerPoints(crawler);
     if (crawler.status === "allowed") crawlerScore += full;
     else if (crawler.status === "partial") crawlerScore += half(full);
   }
 
   for (const crawler of crawlers) {
+    if (crawler.category === "index") {
+      if (crawler.status === "blocked") {
+        findings.push(
+          finding(
+            `block-${crawler.token}`,
+            "P0 Blocking",
+            `${crawler.token} is blocked in robots.txt${where}`,
+            `${crawler.token} is a search bot, not an AI crawler, but AI answers depend on it. ${INDEX_BOT_WHY[crawler.token] ?? ""}`.trim(),
+            `User-agent: ${crawler.token}\nAllow: /`,
+          ),
+        );
+      } else if (crawler.status === "partial") {
+        findings.push(
+          finding(
+            `partial-${crawler.token}`,
+            "P1 High",
+            `${crawler.token} is only partially allowed`,
+            `${crawler.token} can fetch / but robots.txt blocks other public paths. ${INDEX_BOT_WHY[crawler.token] ?? ""}`.trim(),
+            `User-agent: ${crawler.token}\nAllow: /\n# Remove broad Disallow rules that hide public marketing or docs paths.`,
+          ),
+        );
+      }
+      continue;
+    }
     if (crawler.citationCritical && crawler.status === "blocked") {
       findings.push(
         finding(
           `block-${crawler.token}`,
           "P0 Blocking",
-          `${crawler.token} is blocked in robots.txt`,
+          `${crawler.token} is blocked in robots.txt${where}`,
           `${crawler.token} is a Search/RAG citation crawler. Blocking it prevents AI search engines from retrieving pages for answers and citations.`,
           robotsSnippetAllowSearch().replaceAll("example.com", domain),
         ),
@@ -251,7 +317,7 @@ export async function runAudit(
         finding(
           `block-${crawler.token}`,
           "P1 High",
-          `${crawler.token} is blocked in robots.txt`,
+          `${crawler.token} is blocked in robots.txt${where}`,
           `${crawler.token} is a Search/RAG crawler. Blocking it reduces visibility in that engine's AI answers.`,
           `User-agent: ${crawler.token}\nAllow: /`,
         ),
@@ -261,7 +327,7 @@ export async function runAudit(
         finding(
           `live-${crawler.token}`,
           "P1 High",
-          `${crawler.token} live user-fetch is ${crawler.status}`,
+          `${crawler.token} live user-fetch is ${crawler.status}${where}`,
           `${crawler.token} fetches pages when a user asks an assistant to open a URL. Blocking it stops on-demand page reads.`,
           `User-agent: ${crawler.token}\nAllow: /`,
         ),
@@ -271,7 +337,7 @@ export async function runAudit(
         finding(
           `training-${crawler.token}`,
           "P2 Polish",
-          `${crawler.token} training crawl is blocked (informational)`,
+          `${crawler.token} training crawl is blocked${where} (informational)`,
           `Blocking ${crawler.token} is an intentional training opt-out. It does not reduce the AI Search Readiness score.`,
           `# Optional: keep training opt-out while allowing search/citation bots\nUser-agent: ${crawler.token}\nDisallow: /\n\nUser-agent: OAI-SearchBot\nAllow: /`,
         ),
@@ -305,8 +371,10 @@ export async function runAudit(
   }
 
   // --- Indexability (20) ---
+  // Sitemap directive 1, sitemap.xml 3, indexable 4, quotable by Google 2, canonical 1, title 2,
+  // description 2, text in plain HTML up to 5.
   let indexScore = 0;
-  if (parsedRobots.sitemaps.length > 0) indexScore += 2;
+  if (parsedRobots.sitemaps.length > 0) indexScore += 1;
   else {
     findings.push(
       finding(
@@ -369,7 +437,7 @@ export async function runAudit(
     );
   }
 
-  const noindex = hasNoindex(allDirectives);
+  const noindex = pageDirectives.noindex;
   const noai = allDirectives.some((item) => item === "noai" || item === "noimageai");
   if (!noindex) indexScore += 4;
   else {
@@ -377,9 +445,34 @@ export async function runAudit(
       finding(
         "noindex",
         "P0 Blocking",
-        "Homepage is marked noindex",
-        "meta robots or X-Robots-Tag includes noindex, which keeps the page out of search indexes that AI answers cite.",
+        `${subject} is marked noindex`,
+        "A robots meta tag or the X-Robots-Tag header says noindex (or none), which keeps the page out of search indexes that AI answers cite.",
         '<meta name="robots" content="index,follow">\n# Also remove noindex from the X-Robots-Tag response header.',
+      ),
+    );
+  }
+  // "Don't quote me" tags. Only Google documents obeying them, so the wording names Google. A noindex
+  // page reports only the noindex and earns neither point.
+  const noSnippet = !noindex && pageDirectives.noSnippet;
+  if (!noindex && !noSnippet) indexScore += 2;
+  if (noSnippet) {
+    const share =
+      pageDirectives.noSnippetSources.includes("data-nosnippet") && pageDirectives.nosnippetShare !== null
+        ? ` data-nosnippet covers ${Math.round(pageDirectives.nosnippetShare * 100)}% of the main text.`
+        : "";
+    const tagged = pageDirectives.noSnippetSources.some((source) => source !== "data-nosnippet");
+    const marked = pageDirectives.noSnippetSources.includes("data-nosnippet");
+    const hidden = [
+      ...(tagged ? ["text from a page marked nosnippet or max-snippet:0"] : []),
+      ...(marked ? ["text inside data-nosnippet parts"] : []),
+    ].join(", or ");
+    findings.push(
+      finding(
+        "nosnippet",
+        "P1 High",
+        `${subject} tells Google not to quote it`,
+        `Found in: ${pageDirectives.noSnippetSources.join(", ")}.${share} Google does not show ${hidden} in search results, AI Overviews, or AI Mode. Other AI makers do not say they follow these tags, so this is about Google only.`,
+        '<meta name="robots" content="max-snippet:-1">\n# Remove nosnippet and max-snippet:0 from the robots and googlebot meta tags and the X-Robots-Tag header.\n# Keep data-nosnippet only on small parts you must hide.',
       ),
     );
   }
@@ -388,14 +481,14 @@ export async function runAudit(
       finding(
         "noai",
         "P1 High",
-        "Homepage sends noai / noimageai",
+        `${subject} sends noai / noimageai`,
         "noai and noimageai ask some AI systems not to use the page. That can suppress citations even when robots.txt allows crawling.",
         '<meta name="robots" content="index,follow">\n# Remove noai and noimageai unless the opt-out is intentional.',
       ),
     );
   }
 
-  if (html.canonical) indexScore += 2;
+  if (html.canonical) indexScore += 1;
   else {
     findings.push(
       finding(
@@ -403,7 +496,7 @@ export async function runAudit(
         "P2 Polish",
         "Missing rel=canonical",
         "A canonical URL helps crawlers consolidate duplicates before citation.",
-        `<link rel="canonical" href="${origin}/">`,
+        `<link rel="canonical" href="${pageUrl}">`,
       ),
     );
   }
@@ -415,7 +508,9 @@ export async function runAudit(
         "title-missing",
         "P1 High",
         "Missing <title>",
-        "The homepage title is a primary entity signal in raw HTML.",
+        pageMode
+          ? "The page title is the first thing crawlers read about the page."
+          : "The homepage title is a primary entity signal in raw HTML.",
         `<title>Example — category</title>`,
       ),
     );
@@ -446,9 +541,9 @@ export async function runAudit(
       finding(
         "ssr-shell",
         "P0 Blocking",
-        "Homepage looks like a JS-only SPA shell",
+        `${subject} looks like a JS-only SPA shell`,
         `Raw HTML visible word count is ${html.wordCount}. Markers: ${html.spaMarkers.join(", ") || "none"}. Many AI crawlers do not execute JavaScript, so they see an empty page.`,
-        "Server-render or prerender the homepage so the raw HTML includes the headline, product summary, and primary copy.\n<!-- Avoid empty roots such as: <div id=\"root\"></div> -->",
+        `Server-render or prerender ${subjectLower} so the raw HTML includes the headline, product summary, and primary copy.\n<!-- Avoid empty roots such as: <div id=\"root\"></div> -->`,
       ),
     );
   } else if (html.wordCount < 40) {
@@ -456,7 +551,7 @@ export async function runAudit(
       finding(
         "thin-html-content",
         "P1 High",
-        "Homepage raw HTML has very little visible copy",
+        `${subjectOwn} raw HTML has very little visible copy`,
         `Only ${html.wordCount} visible words were found after stripping scripts, styles, and tags. The page is server-rendered, but the copy is too thin for reliable citation.`,
         "Include the product headline, who it is for, and a short feature summary in the server-rendered HTML.",
       ),
@@ -466,7 +561,7 @@ export async function runAudit(
       finding(
         "ssr-thin",
         "P1 High",
-        "Homepage raw HTML has thin visible copy",
+        `${subjectOwn} raw HTML has thin visible copy`,
         `Only ${html.wordCount} visible words were found after stripping scripts, styles, and tags. Aim for a readable SSR summary.`,
         "Include the product headline, who it is for, and a short feature summary in the server-rendered HTML.",
       ),
@@ -482,6 +577,9 @@ export async function runAudit(
   const entityNodes = nodes.filter((node) => jsonLdTypes(node).some((type) => ENTITY_TYPES.has(type)));
   const sameAs = [...new Set(entityNodes.flatMap((node) => jsonLdSameAs(node)))];
 
+  // Organization, WebSite, and sameAs belong to the homepage. A page audit checks only that its JSON-LD
+  // parses and names a useful type, so its schema subscore is out of 6, and the total is scaled to 100.
+  const schemaMax = pageMode ? 6 : 20;
   if (html.jsonLd.length > 0 && invalidBlocks.length === 0) schemaScore += 4;
   else if (validBlocks.length > 0) schemaScore += 2;
   if (invalidBlocks.length > 0) {
@@ -489,13 +587,23 @@ export async function runAudit(
       finding(
         "jsonld-invalid",
         "P1 High",
-        "Invalid JSON-LD on the homepage",
+        `Invalid JSON-LD on ${subjectLower}`,
         `${invalidBlocks.length} application/ld+json block(s) failed JSON.parse: ${invalidBlocks[0]?.error ?? "invalid JSON"}.`,
         '<script type="application/ld+json">\n{ "@context": "https://schema.org", "@type": "Organization", "name": "Example" }\n</script>',
       ),
     );
   }
-  if (html.jsonLd.length === 0) {
+  if (html.jsonLd.length === 0 && pageMode) {
+    findings.push(
+      finding(
+        "jsonld-missing",
+        "P2 Polish",
+        "No JSON-LD found on this page",
+        "Structured data tells crawlers what the page is, for example a Product, an FAQPage, or an Article.",
+        `<script type="application/ld+json">\n{\n  "@context": "https://schema.org",\n  "@type": "WebPage",\n  "name": "Page title",\n  "url": "${pageUrl}"\n}\n</script>`,
+      ),
+    );
+  } else if (html.jsonLd.length === 0) {
     findings.push(
       finding(
         "jsonld-missing",
@@ -507,7 +615,9 @@ export async function runAudit(
     );
   }
 
-  if (entityNodes.length > 0) schemaScore += 6;
+  if (pageMode) {
+    // Homepage-only entity checks are skipped on a page audit.
+  } else if (entityNodes.length > 0) schemaScore += 6;
   else if (html.jsonLd.length > 0) {
     findings.push(
       finding(
@@ -520,7 +630,9 @@ export async function runAudit(
     );
   }
 
-  if (types.includes("WebSite")) schemaScore += 3;
+  if (pageMode) {
+    // WebSite schema is a homepage check.
+  } else if (types.includes("WebSite")) schemaScore += 3;
   else {
     findings.push(
       finding(
@@ -533,7 +645,9 @@ export async function runAudit(
     );
   }
 
-  if (sameAs.length > 0) schemaScore += 5;
+  if (pageMode) {
+    // sameAs is a homepage check.
+  } else if (sameAs.length > 0) schemaScore += 5;
   else if (entityNodes.length > 0) {
     findings.push(
       finding(
@@ -621,7 +735,8 @@ export async function runAudit(
   if (!includeWafCheck) {
     wafScore = 0;
   } else {
-    const baseline = await fetchOptional(homeUrl, timeoutMs, deps, BASELINE_USER_AGENT);
+    // The page was already fetched with the baseline browser UA above; reuse it instead of a second request.
+    const baseline = home;
     const baselineOk = Boolean(baseline && baseline.status > 0 && baseline.status < 400);
     if (baselineOk) wafScore += 3;
     wafProbes.push({
@@ -637,7 +752,7 @@ export async function runAudit(
 
     for (const bot of WAF_PROBE_BOTS) {
       const ua = WAF_USER_AGENTS[bot];
-      const res = await fetchOptional(homeUrl, timeoutMs, deps, ua);
+      const res = await fetchOptional(pageUrl, timeoutMs, deps, ua);
       const challenge = res ? detectChallenge(res.status, res.headers, res.body) : false;
       const blocked =
         !res || res.status === 403 || res.status === 429 || res.status === 503 || challenge;
@@ -682,14 +797,23 @@ export async function runAudit(
 
   const rawWithoutWaf = crawlerScore + indexScore + schemaScore + llmsScore;
   const raw = includeWafCheck ? rawWithoutWaf + wafScore : rawWithoutWaf;
-  const scaledFrom = includeWafCheck ? null : 85;
-  const score = includeWafCheck ? raw : Math.round((rawWithoutWaf / 85) * 100);
+  const rawMax = 30 + 20 + schemaMax + 15 + (includeWafCheck ? 15 : 0);
+  const scaledFrom = rawMax === 100 ? null : rawMax;
+  const score = rawMax === 100 ? raw : Math.round((raw / rawMax) * 100);
 
   const p0Count = findings.filter((item) => item.severity === "P0 Blocking").length;
 
   return {
     domain,
     url: origin,
+    mode: pageMode ? "page" : "site",
+    page: {
+      requested: pageUrl,
+      finalUrl: home.url,
+      status: home.status,
+      path: pagePath,
+      truncated: home.truncated,
+    },
     fetchedAt: new Date().toISOString(),
     score,
     maxScore: 100,
@@ -702,8 +826,9 @@ export async function runAudit(
         score: crawlerScore,
         max: 30,
         notes: [
-          "Search/RAG: 5 bots × 4 pts; Live user-fetch: 3 bots × 3 pts; usable robots.txt: 1 pt.",
+          "Search bots AI answers depend on (Googlebot, Bingbot): 2 bots × 4 pts; Search/RAG citation bots: 3 × 3 pts; other Search/RAG: 2 × 2 pts; Live user-fetch: 3 × 3 pts.",
           "Training bot blocks are informational and do not reduce this score.",
+          ...(pageMode ? ["robots.txt rules were read for this page's path only."] : []),
         ],
       },
       indexability: {
@@ -712,17 +837,20 @@ export async function runAudit(
         score: indexScore,
         max: 20,
         notes: [
-          "Sitemap directive 2, sitemap.xml 3, indexable 4, canonical 2, title 2, description 2, SSR content up to 5.",
+          "Sitemap directive 1, sitemap.xml 3, indexable 4, quotable by Google 2, canonical 1, title 2, description 2, SSR content up to 5.",
         ],
       },
       schema: {
         id: "schema",
         label: "Schema & Entity Anchoring",
         score: schemaScore,
-        max: 20,
-        notes: [
-          "Valid JSON-LD 4, entity type 6, WebSite 3, sameAs 5, FAQ/Product/SoftwareApplication/Article 2.",
-        ],
+        max: schemaMax,
+        notes: pageMode
+          ? [
+              "Valid JSON-LD 4, FAQ/Product/SoftwareApplication/Article 2.",
+              "Organization, WebSite, and sameAs are homepage checks and are skipped on a page audit.",
+            ]
+          : ["Valid JSON-LD 4, entity type 6, WebSite 3, sameAs 5, FAQ/Product/SoftwareApplication/Article 2."],
       },
       llmsTxt: {
         id: "llmsTxt",
@@ -742,7 +870,7 @@ export async function runAudit(
               "UA-based probe (not IP-verified crawler traffic).",
               "Baseline 3, five AI UAs × 2, no challenge signatures 2.",
             ]
-          : ["Skipped via --no-waf / includeWafCheck: false. Remaining 85 points were rescaled to 100."],
+          : [`Skipped via --no-waf / includeWafCheck: false. Remaining ${rawMax} points were rescaled to 100.`],
       },
     },
     crawlers,
@@ -767,6 +895,10 @@ export async function runAudit(
       description: html.description,
       wordCount: html.wordCount,
       spaMarkers: html.spaMarkers,
+      noindex,
+      noSnippet,
+      noSnippetSources: noSnippet ? pageDirectives.noSnippetSources : [],
+      nosnippetShare: pageDirectives.nosnippetShare,
     },
     schema: {
       blocks: html.jsonLd.length,
@@ -776,6 +908,7 @@ export async function runAudit(
       entityTypes: [
         ...new Set(entityNodes.flatMap((node) => jsonLdTypes(node).filter((type) => ENTITY_TYPES.has(type)))),
       ],
+      entityChecksSkipped: pageMode,
     },
     llmsTxt: {
       llms: {
@@ -866,37 +999,7 @@ export async function inspectRobotsTxt(
     robotsUnreachable = true;
   }
 
-  const crawlers: CrawlerResult[] = AI_BOTS.map((bot) => {
-    if (robotsUnreachable) {
-      return {
-        token: bot.token,
-        category: bot.category,
-        status: "blocked" as const,
-        matchedRule: "robots.txt unreachable (RFC 9309 assumes complete disallow)",
-        group: "none" as const,
-        citationCritical: bot.citationCritical,
-      };
-    }
-    if (robotsUnavailable) {
-      return {
-        token: bot.token,
-        category: bot.category,
-        status: "allowed" as const,
-        matchedRule: "robots.txt unavailable (RFC 9309 allows access)",
-        group: "none" as const,
-        citationCritical: bot.citationCritical,
-      };
-    }
-    const access = evaluateBotAccess(parsedRobots, bot.token);
-    return {
-      token: bot.token,
-      category: bot.category,
-      status: access.status,
-      matchedRule: access.matchedRule,
-      group: access.group,
-      citationCritical: bot.citationCritical,
-    };
-  });
+  const crawlers = crawlerResults(parsedRobots, robotsUnreachable, robotsUnavailable, null);
 
   return {
     domain: start.hostname,

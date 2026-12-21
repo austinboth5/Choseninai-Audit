@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const root = path.resolve(".");
-const VERSION = "0.2.1";
+const VERSION = "0.3.0";
 const REMOTE_MCP_URL = "https://mcp.choseninai.com/mcp";
 const MCP_ARGS = ["-y", "choseninai-audit", "mcp"];
 const REPO_URL = "https://github.com/austinboth5/Choseninai-Audit";
@@ -41,8 +41,8 @@ function assertMcpCommand(serialized: string): void {
   expect(serialized).not.toContain("--mcp");
 }
 
-describe("0.2.1 packaging metadata", () => {
-  it("keeps server.json aligned with package.json 0.2.1 and the hosted remote", () => {
+describe("0.3.0 packaging metadata", () => {
+  it("keeps server.json aligned with package.json 0.3.0 and the hosted remote", () => {
     const packageJson = readJson("package.json") as {
       name: string;
       version: string;
@@ -80,7 +80,7 @@ describe("0.2.1 packaging metadata", () => {
     expect(JSON.stringify(serverJson)).not.toContain("--mcp");
   });
 
-  it("keeps every version-pinned manifest and doc in sync at 0.2.1", () => {
+  it("keeps every version-pinned manifest and doc in sync at 0.3.0", () => {
     const packageLock = readJson("package-lock.json") as {
       version: string;
       packages?: Record<string, { version?: string }>;
@@ -94,15 +94,15 @@ describe("0.2.1 packaging metadata", () => {
     expect(packageLock.packages?.[""]?.version).toBe(VERSION);
     expect(versionTs).toContain(`export const VERSION = "${VERSION}"`);
     expect(readme).toContain(REMOTE_MCP_URL);
-    expect(readme).toContain("austinboth5/Choseninai-Audit@v0.2.1");
+    expect(readme).toContain("austinboth5/Choseninai-Audit@v0.3.0");
     expect(readme).toContain("npx -y choseninai-audit mcp");
     expect(readme).toContain("codex mcp add choseninai-audit -- npx -y choseninai-audit mcp");
     expect(readme).toContain("npx choseninai-audit <domain>");
     expect(readme).toContain("npx skills add austinboth5/Choseninai-Audit");
     expect(readme).toContain("includeWafCheck");
-    expect(claude).toContain("Current version: `0.2.1`");
+    expect(claude).toContain("Current version: `0.3.0`");
     expect(claude).toContain(REMOTE_MCP_URL);
-    expect(auditWorkflow).toContain("npx -y choseninai-audit@0.2.1");
+    expect(auditWorkflow).toContain("npx -y choseninai-audit@0.3.0");
     assertNoRecovo("README.md");
     assertNoRecovo("CLAUDE.md");
     assertNoRecovo("server.json");
@@ -230,7 +230,7 @@ describe("0.2.1 packaging metadata", () => {
       }),
     );
     const actionText = fs.readFileSync(actionPath, "utf8");
-    expect(actionText).toContain("npx -y choseninai-audit@0.2.1");
+    expect(actionText).toContain("npx -y choseninai-audit@0.3.0");
     expect(actionText).toContain("GITHUB_STEP_SUMMARY");
     expect(actionText).not.toContain("--mcp");
     assertNoRecovo("action.yml");

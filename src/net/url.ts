@@ -68,3 +68,50 @@ export function resolveRedirect(current: URL, location: string): URL {
   }
   return normalizeTarget(next.toString());
 }
+
+/** Longest `page` input accepted, in characters. */
+export const MAX_PAGE_INPUT = 2_048;
+
+/**
+ * The page to audit: a path such as `/pricing`, or a full URL on the same site as `site`. Every safety
+ * rule for a domain applies (scheme, credentials, port, blocked hosts and IPs). A different scheme, host, or port
+ * than the site is refused, so a page can never point the audit at another host. The fragment is dropped.
+ */
+export function resolvePageUrl(site: URL, page: string): URL {
+  const raw = page.trim();
+  if (!raw) throw new SsrfError("page is empty. Pass a path such as /pricing or a full URL on the same site.");
+  if (raw.length > MAX_PAGE_INPUT) {
+    throw new SsrfError(`page is too long (over ${MAX_PAGE_INPUT} characters).`);
+  }
+  if (/[\u0000-\u001f\u007f\\]/.test(raw)) {
+    throw new SsrfError("page has a control character or a backslash.");
+  }
+  const origin = `${site.protocol}//${site.host}`;
+  let url: URL;
+  if (raw.startsWith("/") && !raw.startsWith("//")) {
+    try {
+      url = new URL(raw, `${origin}/`);
+    } catch {
+      throw new SsrfError(`Invalid page: ${raw}`);
+    }
+  } else if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw)) {
+    url = normalizeTarget(raw);
+  } else {
+    throw new SsrfError("page must be a path that starts with / or a full http(s) URL on the same site.");
+  }
+  url = normalizeTarget(url.toString());
+  if (url.protocol !== site.protocol || siteHostKey(url) !== siteHostKey(site)) {
+    throw new SsrfError(
+      `page must be on the same site as url (${origin}). To audit another site, pass it as url.`,
+    );
+  }
+  url.hash = "";
+  if (url.toString().length > MAX_PAGE_INPUT + origin.length) {
+    throw new SsrfError(`page is too long (over ${MAX_PAGE_INPUT} characters).`);
+  }
+  return url;
+}
+
+function siteHostKey(url: URL): string {
+  return `${stripBrackets(url.hostname).replace(/\.+$/, "").toLowerCase()}:${url.port}`;
+}

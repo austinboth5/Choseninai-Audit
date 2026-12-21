@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { flattenJsonLd, hasNoindex, parseHtml, robotsDirectives } from "../src/parse/html.js";
+import { directiveWords, flattenJsonLd, parseHtml } from "../src/parse/html.js";
+import { readRobotsDirectives } from "../src/parse/directives.js";
 import { looksLikeHtml } from "../src/parse/llms.js";
 import { HEALTHY_HTML } from "./fixtures/healthy-site.js";
 
@@ -44,9 +45,11 @@ describe("HTML / JSON-LD extraction", () => {
   });
 
   it("detects bot-prefixed X-Robots-Tag noindex directives", () => {
-    expect(hasNoindex(robotsDirectives("googlebot: noindex"))).toBe(true);
-    expect(hasNoindex(robotsDirectives("noindex, nofollow"))).toBe(true);
-    expect(hasNoindex(robotsDirectives("index,follow"))).toBe(false);
+    const read = (header: string) => readRobotsDirectives({ headers: [header], trackedBots: ["Googlebot"] }).noindex;
+    expect(read("googlebot: noindex")).toBe(true);
+    expect(read("noindex, nofollow")).toBe(true);
+    expect(read("index,follow")).toBe(false);
+    expect(directiveWords("noai, NoImageAI")).toEqual(["noai", "noimageai"]);
   });
 
   it("strips scripts and styles from visible text", () => {

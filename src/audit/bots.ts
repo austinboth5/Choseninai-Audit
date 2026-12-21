@@ -1,4 +1,4 @@
-export type BotCategory = "search" | "live" | "training";
+export type BotCategory = "index" | "search" | "live" | "training";
 
 export type BotDefinition = {
   token: string;
@@ -23,7 +23,21 @@ export const AI_BOTS: readonly BotDefinition[] = [
   { token: "CCBot", category: "training", citationCritical: false },
 ];
 
+/**
+ * Search bots AI answers depend on. Not AI crawlers: Google's AI Overviews and AI Mode are built from
+ * what Googlebot reads, and assistants that search the web lean on search indexes such as Bing's. Kept apart from the
+ * 14 AI crawlers above. Tokens are the ones each company publishes for robots.txt.
+ */
+export const SEARCH_INDEX_BOTS: readonly BotDefinition[] = [
+  { token: "Googlebot", category: "index", citationCritical: true },
+  { token: "Bingbot", category: "index", citationCritical: true },
+];
+
+/** Every bot the audit reads robots.txt for: the 14 AI crawlers, then the 2 search bots. */
+export const ALL_BOTS: readonly BotDefinition[] = [...AI_BOTS, ...SEARCH_INDEX_BOTS];
+
 export const CATEGORY_LABEL: Record<BotCategory, string> = {
+  index: "Search bots AI answers depend on",
   search: "Search / RAG (citations)",
   live: "Live user-fetch",
   training: "Training",

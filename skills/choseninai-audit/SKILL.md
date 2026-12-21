@@ -15,12 +15,12 @@ Run the CLI:
 npx -y choseninai-audit <domain> --json
 ```
 
-Or call the MCP tool `audit_domain` with `{ "domain": "<domain>" }`.
+Or call the MCP tool `audit_domain` with `{ "domain": "<domain>" }`. To audit one page instead of the homepage, add `--page /pricing` (CLI) or `"page": "/pricing"` (MCP).
 
 Read the JSON and lead with:
 
-1. `P0 Blocking` findings (citation crawlers blocked, `noindex`, JS-only SPA shell, WAF challenge on search bots).
-2. `P1 High` findings (partial robots rules, missing sitemap/schema, thin SSR, `noai`).
+1. `P0 Blocking` findings (citation crawlers, Googlebot, or Bingbot blocked, `noindex`, JS-only SPA shell, WAF challenge on search bots).
+2. `P1 High` findings (partial robots rules, Google told not to quote the page via `nosnippet`, missing sitemap/schema, thin SSR, `noai`).
 3. The 0–100 score and the five sub-scores.
 
 Treat training-bot blocks (`GPTBot`, `CCBot`, `Google-Extended`, and similar) as informational opt-outs unless the user asked to allow training.

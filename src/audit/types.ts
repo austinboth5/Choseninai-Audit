@@ -1,3 +1,4 @@
+import type { QuoteSource } from "../parse/directives.js";
 import type { BotAccess } from "../parse/robots.js";
 import type { BotCategory } from "./bots.js";
 
@@ -40,7 +41,19 @@ export type WafProbeResult = {
 
 export type AuditResult = {
   domain: string;
+  /** The site's origin. Site-level checks (robots.txt, sitemap, llms.txt) run here. */
   url: string;
+  /** "site" audits the homepage; "page" audits the one page given in `page`. */
+  mode: "site" | "page";
+  /** The page that page-level checks read: the homepage in site mode. */
+  page: {
+    requested: string;
+    finalUrl: string;
+    status: number;
+    /** Path and query that robots.txt rules were read for in page mode. */
+    path: string;
+    truncated: boolean;
+  };
   fetchedAt: string;
   score: number;
   maxScore: 100;
@@ -70,6 +83,12 @@ export type AuditResult = {
     description: string | null;
     wordCount: number;
     spaMarkers: string[];
+    /** noindex or none, read as whole, scoped directives. */
+    noindex: boolean;
+    /** Google is told not to quote this page. */
+    noSnippet: boolean;
+    noSnippetSources: QuoteSource[];
+    nosnippetShare: number | null;
   };
   schema: {
     blocks: number;
@@ -77,6 +96,8 @@ export type AuditResult = {
     types: string[];
     sameAs: string[];
     entityTypes: string[];
+    /** Organization, WebSite, and sameAs expectations are homepage checks; a page audit skips them. */
+    entityChecksSkipped: boolean;
   };
   llmsTxt: {
     llms: {
@@ -111,4 +132,6 @@ export type AuditResult = {
 export type AuditOptions = {
   timeoutMs?: number;
   includeWafCheck?: boolean;
+  /** A path or same-site URL to audit instead of the homepage. */
+  page?: string;
 };

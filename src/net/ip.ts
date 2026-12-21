@@ -159,6 +159,8 @@ export function isBlockedIPv6(ip: string): boolean {
   if (b0 === 0xfe && (b1 & 0xc0) === 0x80) return true; // fe80::/10 link-local
   if (b0 === 0xfe && (b1 & 0xc0) === 0xc0) return true; // fec0::/10 site-local
   if (b0 === 0xff) return true; // ff00::/8 multicast
+  // 100::/64 discard-only
+  if (b0 === 0x01 && b1 === 0x00 && bytes.slice(2, 8).every((b) => b === 0)) return true;
 
   // 2001:db8::/32 documentation
   if (b0 === 0x20 && b1 === 0x01 && b2 === 0x0d && b3 === 0xb8) {
@@ -212,8 +214,11 @@ const BLOCKED_HOSTNAMES = new Set([
 ]);
 
 export function isBlockedHostname(hostname: string): boolean {
-  const host = hostname.replace(/\.$/, "").toLowerCase();
-  if (BLOCKED_HOSTNAMES.has(host)) return true;
+  let end = hostname.length;
+  while (end > 0 && hostname[end - 1] === ".") end -= 1; // every trailing dot, without a backtracking regex
+  const host = hostname.slice(0, end).toLowerCase();
+  if (!host || BLOCKED_HOSTNAMES.has(host)) return true;
+  if (host === "arpa" || host.endsWith(".arpa")) return true; // reverse-DNS and home.arpa names
   if (host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) {
     return true;
   }

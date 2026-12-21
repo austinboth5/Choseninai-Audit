@@ -46,7 +46,7 @@ jobs:
           set -euo pipefail
           json_file="$(mktemp)"
           md_file="$(mktemp)"
-          args=(npx -y choseninai-audit@0.2.1 "${AUDIT_URL}" --timeout "${TIMEOUT_MS}" --quiet)
+          args=(npx -y choseninai-audit@0.3.0 "${AUDIT_URL}" --timeout "${TIMEOUT_MS}" --quiet)
           if [ "${NO_WAF}" = "true" ]; then
             args+=(--no-waf)
           fi

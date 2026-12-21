@@ -4,6 +4,7 @@ import { z } from "zod";
 import { inspectRobotsTxt, inspectSchema, runAudit } from "./audit/run.js";
 import type { HttpDeps } from "./net/fetch.js";
 import { defaultHttpDeps } from "./net/fetch.js";
+import { MAX_PAGE_INPUT } from "./net/url.js";
 import { PACKAGE_NAME, VERSION } from "./version.js";
 
 function jsonResult(data: unknown) {
@@ -42,13 +43,13 @@ Do not claim this spot check is an unbiased multi-engine benchmark.`;
 }
 
 export async function handleAuditDomain(
-  args: { domain: string; includeWafCheck?: boolean; timeoutMs?: number },
+  args: { domain: string; page?: string; includeWafCheck?: boolean; timeoutMs?: number },
   deps: HttpDeps = defaultHttpDeps,
 ) {
   try {
     const result = await runAudit(
       args.domain,
-      { includeWafCheck: args.includeWafCheck, timeoutMs: args.timeoutMs },
+      { includeWafCheck: args.includeWafCheck, timeoutMs: args.timeoutMs, page: args.page },
       deps,
     );
     return jsonResult(result);
@@ -93,9 +94,16 @@ export function createMcpServer(): McpServer {
     {
       title: "Audit domain",
       description:
-        "Run a zero-API-key technical AI-crawler readiness audit for a domain. Returns a deterministic 0-100 score, crawler taxonomy, and P0/P1/P2 findings.",
+        "Run a zero-API-key technical audit of whether AI can get in, read, and quote a site. Checks robots.txt for 14 AI crawlers plus Googlebot and Bingbot, noindex, Google's nosnippet tags, text in plain HTML, schema, llms.txt, and sitemap. Pass page to audit one page (e.g. /pricing) instead of the homepage. Returns a deterministic 0-100 score, crawler taxonomy, and P0/P1/P2 findings.",
       inputSchema: {
         domain: z.string().describe("Domain or URL to audit, e.g. example.com"),
+        page: z
+          .string()
+          .max(MAX_PAGE_INPUT)
+          .optional()
+          .describe(
+            "Optional page on the same site to audit instead of the homepage: a path such as /pricing, or a full URL on the same host. robots.txt, llms.txt, and the sitemap are still checked for the site.",
+          ),
         includeWafCheck: z
           .boolean()
           .optional()
@@ -103,8 +111,8 @@ export function createMcpServer(): McpServer {
         timeoutMs: z.number().int().positive().optional().describe("Per-request timeout in milliseconds"),
       },
     },
-    async ({ domain, includeWafCheck, timeoutMs }) =>
-      handleAuditDomain({ domain, includeWafCheck, timeoutMs }),
+    async ({ domain, page, includeWafCheck, timeoutMs }) =>
+      handleAuditDomain({ domain, page, includeWafCheck, timeoutMs }),
   );
 
   server.registerTool(
@@ -112,7 +120,7 @@ export function createMcpServer(): McpServer {
     {
       title: "Check robots.txt",
       description:
-        "Fetch and parse robots.txt per RFC 9309 and report allow/block/partial status for the 14 AI crawlers.",
+        "Fetch and parse robots.txt per RFC 9309 and report allow/block/partial status for the 14 AI crawlers plus 2 search bots AI answers depend on (Googlebot, Bingbot).",
       inputSchema: {
         domain: z.string().describe("Domain or URL whose robots.txt should be checked"),
         timeoutMs: z.number().int().positive().optional(),

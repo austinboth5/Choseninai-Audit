@@ -67,17 +67,22 @@ describe("safeFetch SSRF and limits", () => {
     ).rejects.toThrow(/maximum of 5 redirects/);
   });
 
-  it("enforces the 2 MB streaming body cap", async () => {
-    await expect(
-      safeFetch("https://example.com/big", {}, {
-        lookup: async () => [{ address: PUBLIC_IP, family: 4 }],
-        fetch: async () =>
-          new Response(streamOfSize(MAX_RESPONSE_BYTES + 1), {
-            status: 200,
-            headers: { "content-type": "text/plain" },
-          }),
-      }),
-    ).rejects.toBeInstanceOf(NetworkError);
+  it("cuts a streamed body at the 2 MB cap and marks it truncated", async () => {
+    const res = await safeFetch("https://example.com/big", {}, {
+      lookup: async () => [{ address: PUBLIC_IP, family: 4 }],
+      fetch: async () =>
+        new Response(streamOfSize(MAX_RESPONSE_BYTES + 1), {
+          status: 200,
+          headers: { "content-type": "text/plain" },
+        }),
+    });
+    expect(res.bytes).toBe(MAX_RESPONSE_BYTES);
+    expect(res.truncated).toBe(true);
+    const small = await safeFetch("https://example.com/small", {}, {
+      lookup: async () => [{ address: PUBLIC_IP, family: 4 }],
+      fetch: async () => new Response("ok", { status: 200 }),
+    });
+    expect(small.truncated).toBe(false);
   });
 
   it("rejects a private DNS answer before the pinned connection is opened", async () => {

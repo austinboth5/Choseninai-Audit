@@ -16,7 +16,7 @@ export type HtmlSignals = {
   spaMarkers: string[];
 };
 
-function decodeEntities(text: string): string {
+export function decodeEntities(text: string): string {
   return text
     .replace(/&nbsp;/gi, " ")
     .replace(/&amp;/gi, "&")
@@ -170,24 +170,14 @@ export function parseHtml(html: string): HtmlSignals {
   };
 }
 
-export function robotsDirectives(value: string | null | undefined): string[] {
+/**
+ * Whole directive words from a robots meta value or `X-Robots-Tag` header, for the `noai` / `noimageai` check only.
+ * Noindex and quoting are read by `readPageDirectives` (`parse/directives.ts`), which honors scope.
+ */
+export function directiveWords(value: string | null | undefined): string[] {
   if (!value) return [];
-  const tokens: string[] = [];
-  for (const part of value.split(/[,;]/)) {
-    const trimmed = part.trim().toLowerCase();
-    if (!trimmed) continue;
-    tokens.push(trimmed);
-    const colon = trimmed.indexOf(":");
-    if (colon !== -1) {
-      const directive = trimmed.slice(colon + 1).trim();
-      if (directive) tokens.push(directive);
-    }
-  }
-  return tokens;
-}
-
-export function hasNoindex(directives: string[]): boolean {
-  return directives.some(
-    (item) => item === "noindex" || item.startsWith("noindex") || item.endsWith(": noindex") || item.endsWith(":noindex"),
-  );
+  return value
+    .toLowerCase()
+    .split(/[\s,;:]+/)
+    .filter(Boolean);
 }
